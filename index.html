@@ -235,76 +235,16 @@
 </head>
 <body>
   <canvas id="scene"></canvas>
-
-  <div class="hud-top-right">
-    <div class="status-pills">
-      <div class="pill" id="modePill">
-        <span class="dot active" id="modeDot"></span>
-        <span id="modeText">圣诞树模式</span>
-      </div>
-      <div class="pill" id="gesturePill">
-        <span class="dot" id="gestureDot"></span>
-        <span id="gestureText">手势未开启</span>
-      </div>
-    </div>
-    <div class="fps-badge" id="fpsBadge">60 FPS</div>
-  </div>
-
-  <div class="cam-preview-wrap" id="camPreviewWrap">
-    <video id="camVideo" playsinline></video>
-    <canvas id="camCanvas" width="320" height="240"></canvas>
-    <div class="cam-label" id="camLabel">等待手势...</div>
-  </div>
-
-  <div class="hud-bottom">
-    <div class="hint-line">
-      ✊ 握拳聚树 · 🖐️ 张手照片墙 · 🤏 捏合放大 · 👋 挥手移照片 · ✌️ 剪刀手变雪橇飞走 · E 谢幕飞走
-    </div>
-    <div class="control-bar">
-      <button class="btn" id="btnReplay">🎅 雪橇开场</button>
-      <button class="btn active" id="btnTree">🎄 圣诞树</button>
-      <button class="btn" id="btnPhotos">🖼️ 照片墙</button>
-      <button class="btn" id="btnFlyAway">🛷 变雪橇飞走</button>
-      <button class="btn" id="btnMusic">🎵 一丝不挂: 关</button>
-      <button class="btn" id="btnLoadMusic">🎶 换首音乐</button>
-      <button class="btn" id="btnCamera">📷 开启手势</button>
-      <button class="btn" id="btnUpload">📁 导入照片</button>
-      <button class="btn" id="btnFullscreen">⛶ 全屏</button>
-    </div>
-  </div>
-
-  <input type="file" id="photoInput" accept="image/*" multiple />
-  <input type="file" id="musicInput" accept="audio/*" />
-  <audio id="bgmAudio" loop preload="auto" src="%E4%B8%80%E4%B8%9D%E4%B8%8D%E6%8C%82.mp3"></audio>
-  <div class="toast" id="toast"></div>
+  <video id="camVideo" playsinline style="display:none;"></video>
+  <input type="file" id="photoInput" accept="image/*" multiple style="display:none;" />
+  <audio id="bgmAudio" loop preload="auto" autoplay src="%E4%B8%80%E4%B8%9D%E4%B8%8D%E6%8C%82.mp3"></audio>
 
   <script>
     (() => {
       const canvas = document.getElementById('scene');
       const ctx = canvas.getContext('2d', { alpha: false });
-
-      const fpsBadge = document.getElementById('fpsBadge');
-      const modeText = document.getElementById('modeText');
-      const gestureDot = document.getElementById('gestureDot');
-      const gestureText = document.getElementById('gestureText');
-      const camPreviewWrap = document.getElementById('camPreviewWrap');
       const camVideo = document.getElementById('camVideo');
-      const camCanvas = document.getElementById('camCanvas');
-      const camCtx = camCanvas.getContext('2d');
-      const camLabel = document.getElementById('camLabel');
-      const toastEl = document.getElementById('toast');
-
-      const btnReplay = document.getElementById('btnReplay');
-      const btnTree = document.getElementById('btnTree');
-      const btnPhotos = document.getElementById('btnPhotos');
-      const btnFlyAway = document.getElementById('btnFlyAway');
-      const btnMusic = document.getElementById('btnMusic');
-      const btnLoadMusic = document.getElementById('btnLoadMusic');
-      const btnCamera = document.getElementById('btnCamera');
-      const btnUpload = document.getElementById('btnUpload');
-      const btnFullscreen = document.getElementById('btnFullscreen');
       const photoInput = document.getElementById('photoInput');
-      const musicInput = document.getElementById('musicInput');
       const bgmAudio = document.getElementById('bgmAudio');
 
       let W = window.innerWidth;
@@ -322,13 +262,7 @@
       window.addEventListener('resize', resize);
       resize();
 
-      let toastTimer = null;
-      function showToast(msg) {
-        toastEl.textContent = msg;
-        toastEl.classList.add('show');
-        clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2400);
-      }
+      function showToast() {}
 
       // ============================================================
       // 1. Pre-rendered soft radial glow sprites for 60fps additive bloom
@@ -403,14 +337,14 @@
         let y2 = y * cosX - z1 * sinX;
         let z2 = y * sinX + z1 * cosX;
 
-        const fov = Math.min(W, H) * 0.78;
+        const fov = Math.min(W, H) * 0.86;
         const camDist = 660;
         const denom = camDist + z2;
         if (denom <= 20) return null;
         const scale = fov / denom;
         return {
           x: W * 0.5 + x1 * scale,
-          y: H * 0.42 + y2 * scale,
+          y: H * 0.47 + y2 * scale,
           scale,
           z: z2,
         };
@@ -811,17 +745,15 @@
       });
 
       // ============================================================
-      // 8. Mode & Interaction Controls
+      // 8. Mode & Interaction Controls (Zero-HUD Immersive Mode)
       // ============================================================
-      let renderedCardRects = []; // For click-to-grab hit testing
+      let renderedCardRects = [];
 
       function triggerTreeTransformation() {
         if (state.phase === 'sleigh_enter' || state.phase === 'sleigh_wait') {
           state.phase = 'sleigh_shatter';
           state.sleighShatterP = 0;
-          modeText.textContent = '圣诞树凝聚中...';
-          if (!musicOn) startMusic(true);
-          showToast('✨ 第一轮手势已触发，雪橇化作星尘凝聚圣诞树！');
+          ensureMusicPlaying();
           return true;
         }
         return false;
@@ -848,7 +780,6 @@
         if (target >= 0) {
           state.grabbedIndex = target;
           state.grabOffsetX = 0;
-          modeText.textContent = '照片抓取放大中';
         }
       }
 
@@ -856,7 +787,6 @@
         if (state.grabbedIndex !== -1) {
           state.grabbedIndex = -1;
           state.grabOffsetX = 0;
-          if (state.mode === 'photos') modeText.textContent = '3D 照片墙模式';
         }
       }
 
@@ -864,7 +794,6 @@
         if (state.grabbedIndex === -1 || !photoCards.length) return;
         const n = photoCards.length;
         state.grabbedIndex = (state.grabbedIndex + dir + n) % n;
-        // Slide in from opposite side so it visually moves in the swipe direction
         state.grabOffsetX = -dir * 160;
       }
 
@@ -879,11 +808,6 @@
           state.finaleMorphP = 0;
           state.flyAwayP = 0;
         }
-        btnTree.classList.remove('active');
-        btnPhotos.classList.remove('active');
-        btnFlyAway.classList.add('active');
-        modeText.textContent = '圣诞树化作雪橇飞走中...';
-        showToast('🛷 圣诞树重新化作圣诞雪橇，向夜空飞去...');
       }
 
       function setMode(nextMode) {
@@ -900,12 +824,7 @@
           state.growProgress = 1;
         }
         state.mode = nextMode;
-        const isPhoto = nextMode === 'photos';
-        if (!isPhoto) releasePhoto();
-        btnTree.classList.toggle('active', !isPhoto);
-        btnPhotos.classList.toggle('active', isPhoto);
-        btnFlyAway.classList.remove('active');
-        modeText.textContent = isPhoto ? '3D 照片墙模式' : '圣诞树模式';
+        if (nextMode !== 'photos') releasePhoto();
       }
 
       function replayIntro() {
@@ -921,123 +840,35 @@
         state.flyAwayP = 0;
         state.growProgress = 0;
         flyTrailParticles.length = 0;
-        btnTree.classList.add('active');
-        btnPhotos.classList.remove('active');
-        btnFlyAway.classList.remove('active');
-        modeText.textContent = '雪橇进场中...';
       }
 
       // ============================================================
-      // 8.5 Background Music (Lonely Christmas MP3 + Built-in Winter Piano Fallback)
+      // 8.5 Background Music (Default Auto-Play: 一丝不挂.mp3)
       // ============================================================
       let musicOn = false;
-      let hasCustomMp3 = false;
-      let audioCtx = null;
-      let synthTimer = null;
-      let synthStep = 0;
 
-      // Gentle winter ballad piano/music-box progression (fallback when lonely_christmas.mp3 not present)
-      const BALLAD_NOTES = [
-        293.66, 369.99, 440.00, 587.33, 554.37, 440.00, 369.99, 440.00,
-        246.94, 369.99, 493.88, 587.33, 493.88, 369.99, 329.63, 369.99,
-        196.00, 293.66, 392.00, 493.88, 440.00, 392.00, 369.99, 293.66,
-        220.00, 329.63, 440.00, 554.37, 493.88, 440.00, 329.63, 277.18,
-      ];
-
-      function playSynthNote(freq) {
-        if (!audioCtx) return;
-        const now = audioCtx.currentTime;
-        const osc = audioCtx.createOscillator();
-        const osc2 = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-
-        osc.type = 'triangle';
-        osc2.type = 'sine';
-        osc.frequency.setValueAtTime(freq, now);
-        osc2.frequency.setValueAtTime(freq * 2, now);
-
-        gain.gain.setValueAtTime(0.0001, now);
-        gain.gain.exponentialRampToValueAtTime(0.075, now + 0.04);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.45);
-
-        osc.connect(gain);
-        osc2.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start(now);
-        osc2.start(now);
-        osc.stop(now + 1.5);
-        osc2.stop(now + 1.5);
-      }
-
-      function startSynthFallback() {
-        if (!audioCtx) {
-          const AC = window.AudioContext || window.webkitAudioContext;
-          audioCtx = new AC();
-        }
-        if (audioCtx.state === 'suspended') audioCtx.resume();
-        clearInterval(synthTimer);
-        synthTimer = setInterval(() => {
-          if (!musicOn) return;
-          playSynthNote(BALLAD_NOTES[synthStep % BALLAD_NOTES.length]);
-          synthStep++;
-        }, 560);
-      }
-
-      function stopMusic() {
-        musicOn = false;
-        bgmAudio.pause();
-        clearInterval(synthTimer);
-        synthTimer = null;
-        btnMusic.classList.remove('active');
-        btnMusic.textContent = '🎵 一丝不挂: 关';
-      }
-
-      async function startMusic(silentToast = false) {
-        musicOn = true;
-        btnMusic.classList.add('active');
+      async function ensureMusicPlaying() {
+        if (musicOn && !bgmAudio.paused) return;
         try {
           bgmAudio.volume = 0.68;
           await bgmAudio.play();
-          clearInterval(synthTimer);
-          btnMusic.textContent = hasCustomMp3 ? '🎵 音乐: 播放中' : '🎵 一丝不挂';
-          if (!silentToast) showToast('🎵 正在播放：《一丝不挂》');
+          musicOn = true;
         } catch (_) {
-          startSynthFallback();
-          btnMusic.textContent = '🎵 圣诞钢琴伴奏';
-          if (!silentToast) showToast('音频未能自动播放，已开启内置钢琴伴奏');
+          // Browser autoplay policy may wait for first user gesture; retry on first pointer/key
         }
       }
 
-      btnMusic.addEventListener('click', () => {
-        if (musicOn) stopMusic();
-        else startMusic();
-      });
-
-      btnLoadMusic.addEventListener('click', () => musicInput.click());
-      musicInput.addEventListener('change', (e) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        const url = URL.createObjectURL(file);
-        bgmAudio.src = url;
-        hasCustomMp3 = true;
-        clearInterval(synthTimer);
-        startMusic();
-        showToast(`🎶 已加载：${file.name}`);
-        musicInput.value = '';
-      });
-
-      btnReplay.addEventListener('click', replayIntro);
-      btnTree.addEventListener('click', () => setMode('tree'));
-      btnPhotos.addEventListener('click', () => setMode('photos'));
-      btnFlyAway.addEventListener('click', startFinaleFlyAway);
-      btnUpload.addEventListener('click', () => photoInput.click());
-      btnFullscreen.addEventListener('click', () => {
-        if (!document.fullscreenElement) {
-          document.documentElement.requestFullscreen?.();
-        } else {
-          document.exitFullscreen?.();
-        }
-      });
+      // Attempt immediate autoplay on load, plus unlock on first user interaction
+      ensureMusicPlaying();
+      const unlockAudioOnce = () => {
+        ensureMusicPlaying();
+        window.removeEventListener('pointerdown', unlockAudioOnce);
+        window.removeEventListener('keydown', unlockAudioOnce);
+        window.removeEventListener('touchstart', unlockAudioOnce);
+      };
+      window.addEventListener('pointerdown', unlockAudioOnce);
+      window.addEventListener('keydown', unlockAudioOnce);
+      window.addEventListener('touchstart', unlockAudioOnce);
 
       window.addEventListener('keydown', (e) => {
         if (e.code === 'Space') {
@@ -1055,9 +886,11 @@
           replayIntro();
         } else if (e.key === 'e' || e.key === 'E') {
           startFinaleFlyAway();
+        } else if (e.key === 'i' || e.key === 'I') {
+          photoInput.click();
         } else if (e.key === 'm' || e.key === 'M') {
-          if (musicOn) stopMusic();
-          else startMusic();
+          if (bgmAudio.paused) ensureMusicPlaying();
+          else { bgmAudio.pause(); musicOn = false; }
         } else if (e.key === 'Escape') {
           releasePhoto();
         } else if (e.key === 'ArrowRight') {
@@ -1175,26 +1008,10 @@
         return 'neutral';
       }
 
-      async function toggleCamera() {
-        if (cameraActive) {
-          cameraActive = false;
-          cancelAnimationFrame(gestureLoopId);
-          mpStream?.getTracks().forEach((t) => t.stop());
-          mpStream = null;
-          camPreviewWrap.classList.remove('visible');
-          btnCamera.classList.remove('active');
-          btnCamera.textContent = '📷 开启手势';
-          gestureDot.classList.remove('active');
-          gestureText.textContent = '手势未开启';
-          prevHandX = null;
-          showToast('已关闭摄像头手势识别');
-          return;
-        }
-
+      async function startCamera() {
+        if (cameraActive) return;
         try {
-          gestureText.textContent = '正在加载手势模型...';
-          showToast('正在请求摄像头并加载手势模型...');
-
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
           mpStream = await navigator.mediaDevices.getUserMedia({
             video: { width: 320, height: 240, facingMode: 'user' },
           });
@@ -1214,20 +1031,9 @@
           });
 
           mpHands.onResults((results) => {
-            camCtx.clearRect(0, 0, camCanvas.width, camCanvas.height);
-            camCtx.drawImage(results.image, 0, 0, camCanvas.width, camCanvas.height);
-
             const hands = results.multiHandLandmarks;
             if (hands && hands.length > 0) {
               const lm = hands[0];
-              camCtx.fillStyle = '#7ad4ff';
-              for (const p of lm) {
-                camCtx.beginPath();
-                camCtx.arc(p.x * camCanvas.width, p.y * camCanvas.height, 3, 0, Math.PI * 2);
-                camCtx.fill();
-              }
-
-              // Mirrored screen X (0 = left, 1 = right as user sees themselves)
               const screenX = 1 - lm[9].x;
               const vx = prevHandX !== null ? (screenX - prevHandX) : 0;
               prevHandX = screenX;
@@ -1240,9 +1046,8 @@
                 stableCount = 1;
               }
 
-              // 1) Waiting for FIRST gesture after sleigh arrives!
+              // 1) Waiting for FIRST gesture after sleigh arrives
               if (state.phase === 'sleigh_wait') {
-                camLabel.textContent = '✨ 检测到第一轮手势，召唤圣诞树！';
                 if (stableCount >= 3 || Math.abs(vx) > 0.035) {
                   triggerTreeTransformation();
                 }
@@ -1259,51 +1064,36 @@
                     switchGrabbedPhoto(vx > 0 ? 1 : -1);
                   }
                 } else {
-                  // Hand moves right (vx > 0) -> carousel moves right!
                   state.swipeVelocity += vx * 1.15;
                 }
               }
 
-              // 3) Pinch to grab & enlarge, Victory to morph back into sleigh & fly away, Open/Fist to switch modes
+              // 3) Gestures
               if (g === 'victory') {
-                camLabel.textContent = '✌️ 剪刀手 · 变雪橇飞走';
                 if (stableCount >= 5 && state.phase === 'ready') {
                   startFinaleFlyAway();
                 }
               } else if (g === 'pinch') {
-                camLabel.textContent = '🤏 捏合抓取 · 放大照片';
                 if (stableCount >= 3 && state.mode === 'photos' && state.grabbedIndex === -1) {
                   grabPhoto(-1);
                 }
               } else if (g === 'open') {
-                camLabel.textContent = '🖐️ 张开五指 · 照片墙';
                 if (stableCount >= 4) {
                   if (state.grabbedIndex !== -1) releasePhoto();
                   if (state.mode !== 'photos') setMode('photos');
                 }
               } else if (g === 'fist') {
-                camLabel.textContent = '✊ 握拳 · 圣诞树';
                 if (stableCount >= 4) {
                   if (state.grabbedIndex !== -1) releasePhoto();
                   if (state.mode !== 'tree') setMode('tree');
                 }
-              } else {
-                camLabel.textContent = '👋 左右挥手移动照片';
               }
             } else {
               prevHandX = null;
-              camLabel.textContent = '请将手置于镜头前';
             }
           });
 
           cameraActive = true;
-          camPreviewWrap.classList.add('visible');
-          btnCamera.classList.add('active');
-          btnCamera.textContent = '📷 关闭手势';
-          gestureDot.classList.add('active');
-          gestureText.textContent = '手势追踪中';
-          showToast('手势追踪已开启：先做手势唤醒圣诞树，捏合抓照片，挥手移照片');
-
           const pump = async () => {
             if (!cameraActive) return;
             if (camVideo.readyState >= 2) {
@@ -1314,16 +1104,14 @@
             gestureLoopId = requestAnimationFrame(pump);
           };
           pump();
-        } catch (err) {
-          console.error(err);
-          gestureText.textContent = '手势启动失败';
-          showToast('摄像头或手势模型加载失败，可使用鼠标点击/空格键体验');
+        } catch (_) {
           mpStream?.getTracks().forEach((t) => t.stop());
           mpStream = null;
         }
       }
 
-      btnCamera.addEventListener('click', toggleCamera);
+      // Default auto-enable webcam hand gesture tracking on page load
+      startCamera();
 
       // ============================================================
       // 10. Rendering Helpers
@@ -1508,11 +1296,8 @@
           ctx.shadowColor = 'rgba(130, 195, 255, 0.85)';
           ctx.shadowBlur = 18;
           ctx.fillStyle = '#f2f7ff';
-          ctx.font = 'italic 42px "Great Vibes", "Segoe Script", cursive';
-          ctx.fillText('Merry Christmas', W * 0.5, H * 0.44);
-          ctx.font = '15px "PingFang SC", "Microsoft YaHei", sans-serif';
-          ctx.fillStyle = 'rgba(215, 234, 255, 0.85)';
-          ctx.fillText('✨ 圣诞雪橇已飞向远方夜空 · 按 Space 或点「🎅 雪橇开场」再看一遍', W * 0.5, H * 0.52);
+          ctx.font = 'italic 46px "Great Vibes", "Segoe Script", cursive';
+          ctx.fillText('Merry Christmas', W * 0.5, H * 0.48);
           ctx.restore();
         }
       }
@@ -1537,20 +1322,6 @@
           ctx.drawImage(pt.sprite, sx - d / 2, sy - d / 2, d, d);
         }
         ctx.restore();
-
-        // Waiting prompt beneath hovering sleigh
-        if (state.phase === 'sleigh_wait') {
-          const pulse = 0.6 + 0.4 * Math.sin(t * 3.2);
-          ctx.save();
-          ctx.globalAlpha = pulse;
-          ctx.font = '15px "PingFang SC", "Microsoft YaHei", sans-serif';
-          ctx.textAlign = 'center';
-          ctx.shadowColor = 'rgba(120, 190, 255, 0.85)';
-          ctx.shadowBlur = 12;
-          ctx.fillStyle = '#e8f4ff';
-          ctx.fillText('✨ 做出第一轮手势（握拳 / 张手 / 挥手）或点击屏幕，召唤 3D 圣诞树', W * 0.5, cy + 108 * scale);
-          ctx.restore();
-        }
       }
 
       function drawSpiralRibbons(growP, photoMix) {
@@ -1806,22 +1577,12 @@
         lastTime = now;
         state.time += dt;
 
-        // FPS counter
-        fpsFrames++;
-        if (now - fpsTimer >= 500) {
-          const fps = Math.round((fpsFrames * 1000) / (now - fpsTimer));
-          fpsBadge.textContent = `${fps} FPS`;
-          fpsFrames = 0;
-          fpsTimer = now;
-        }
-
         // Phase progression: sleigh enters -> WAITS for 1st gesture -> shatters -> tree grows -> ready -> finale_morph -> sleigh_flyaway -> ended
         if (state.phase === 'sleigh_enter') {
           state.sleighEnterP += dt * 0.45;
           if (state.sleighEnterP >= 1) {
             state.sleighEnterP = 1;
             state.phase = 'sleigh_wait';
-            modeText.textContent = '等待第一轮手势...';
           }
         } else if (state.phase === 'sleigh_shatter') {
           state.sleighShatterP += dt * 1.15;
@@ -1835,7 +1596,6 @@
           if (state.growProgress >= 1) {
             state.growProgress = 1;
             state.phase = 'ready';
-            modeText.textContent = state.mode === 'photos' ? '3D 照片墙模式' : '圣诞树模式';
           }
         } else if (state.phase === 'finale_morph') {
           state.finaleMorphP += dt * 0.52;
@@ -1851,7 +1611,6 @@
           if (state.flyAwayP >= 1) {
             state.flyAwayP = 1;
             state.phase = 'ended';
-            modeText.textContent = '雪橇已飞向夜空';
           }
         }
 

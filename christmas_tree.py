@@ -1006,10 +1006,6 @@ def main():
                 screen.blit(sp, (int(sx - sp.get_width() // 2), int(sy - sp.get_height() // 2)),
                             special_flags=pygame.BLEND_RGB_ADD)
 
-            if phase == "sleigh_wait":
-                tip = font_hint.render("✨ 雪橇已就位：请做出第一轮手势（握拳 / 张手 / 挥手）或按 Space / 点击屏幕，召唤圣诞树", True, (225, 240, 255))
-                screen.blit(tip, tip.get_rect(center=(W // 2, int(cy + 115 * sc))))
-
         # ---- 2.5 谢幕：圣诞树变回雪橇飞走 ----
         if phase == "finale_morph":
             ease = 1.0 - (1.0 - min(1.0, finale_morph_p)) ** 2.5
@@ -1057,9 +1053,7 @@ def main():
 
         if phase == "ended":
             m_txt = font_merry.render("Merry Christmas", True, (242, 248, 255))
-            screen.blit(m_txt, m_txt.get_rect(center=(W // 2, int(H * 0.44))))
-            end_tip = font_hint.render("✨ 圣诞雪橇已飞向远方夜空 · 按 Space 或 R 再看一遍", True, (205, 228, 255))
-            screen.blit(end_tip, end_tip.get_rect(center=(W // 2, int(H * 0.52))))
+            screen.blit(m_txt, m_txt.get_rect(center=(W // 2, int(H * 0.48))))
 
         # ---- 3. 3D 圣诞树粒子 (NumPy 批量投影加速) ----
         if grow_p > 0.01:
@@ -1198,25 +1192,6 @@ def main():
             main_txt = font_merry.render("Merry Christmas", True, (242, 248, 255))
             screen.blit(glow_txt, glow_txt.get_rect(center=(W // 2 + 2, ty + 2)))
             screen.blit(main_txt, main_txt.get_rect(center=(W // 2, ty)))
-
-        # ---- 9. 右上角摄像头小窗 & 底部状态栏 ----
-        mode_cn = (
-            "等待第一轮手势..." if phase == "sleigh_wait"
-            else ("照片抓取放大" if grabbed_idx != -1 else ("3D 照片墙" if mode == "photos" else "3D 圣诞树"))
-        )
-        hud_top = font_ui.render(f"{mode_cn}  |  {cam_status}  |  {int(clock.get_fps())} FPS", True, (195, 222, 255))
-        screen.blit(hud_top, (W - hud_top.get_width() - 18, 16))
-
-        if cam_surf is not None:
-            cam_rect = pygame.Rect(W - 210, 44, 192, 144)
-            screen.blit(cam_surf, cam_rect.topleft)
-            pygame.draw.rect(screen, (130, 190, 255), cam_rect, 1, border_radius=6)
-
-        hud_bot = font_ui.render(
-            "手势：✊聚树 · 🖐️照片墙 · 🤏捏合放大 · 👋挥手移照片 · ✌️变雪橇飞走  |  按键：Space切换 · E飞走 · M音乐 · I照片 · R重播 · C摄像头",
-            True, (165, 200, 245)
-        )
-        screen.blit(hud_bot, hud_bot.get_rect(center=(W // 2, H - 24)))
 
         pygame.display.flip()
 
