@@ -770,17 +770,8 @@ def main():
                     else:
                         running = False
                 elif ev.key == pygame.K_SPACE:
-                    if phase == "ended":
-                        phase = "sleigh_enter"
-                        mode = "tree"
-                        sleigh_enter_p = 0.0
-                        sleigh_shatter_p = 0.0
-                        finale_morph_p = 0.0
-                        fly_away_p = 0.0
-                        grow_p = 0.0
-                        photo_mix = 0.0
-                        grabbed_idx = -1
-                        fly_trail.clear()
+                    if phase in ("finale_morph", "sleigh_flyaway", "ended"):
+                        pass
                     elif not trigger_tree():
                         phase = "ready"
                         grow_p = 1.0
@@ -798,6 +789,7 @@ def main():
                     photo_mix = 0.0
                     grabbed_idx = -1
                     fly_trail.clear()
+                    tracker.start()
                 elif ev.key == pygame.K_e:
                     start_finale_flyaway()
                 elif ev.key == pygame.K_m:
@@ -855,7 +847,7 @@ def main():
             stable_g = g
             stable_cnt = 1
 
-        if g != "none":
+        if g != "none" and phase not in ("finale_morph", "sleigh_flyaway", "ended"):
             # 1) 雪橇悬停等待第一轮手势！
             if phase == "sleigh_wait":
                 if stable_cnt >= 3 or abs(vx) > 0.035:
@@ -918,6 +910,7 @@ def main():
             if fly_away_p >= 1.0:
                 fly_away_p = 1.0
                 phase = "ended"
+                tracker.stop()  # 谢幕结束，停止手势识别并关闭摄像头
 
         target_mix = 1.0 if mode == "photos" else 0.0
         photo_mix += (target_mix - photo_mix) * min(1.0, dt * 4.5)

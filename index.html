@@ -811,8 +811,7 @@
       }
 
       function setMode(nextMode) {
-        if (state.phase === 'ended') {
-          replayIntro();
+        if (state.phase === 'finale_morph' || state.phase === 'sleigh_flyaway' || state.phase === 'ended') {
           return;
         }
         if (state.phase === 'sleigh_enter' || state.phase === 'sleigh_wait') {
@@ -840,6 +839,7 @@
         state.flyAwayP = 0;
         state.growProgress = 0;
         flyTrailParticles.length = 0;
+        startCamera();
       }
 
       // ============================================================
@@ -873,9 +873,10 @@
       window.addEventListener('keydown', (e) => {
         if (e.code === 'Space') {
           e.preventDefault();
-          if (state.phase === 'ended') {
-            replayIntro();
-          } else if (!triggerTreeTransformation()) {
+          if (state.phase === 'finale_morph' || state.phase === 'sleigh_flyaway' || state.phase === 'ended') {
+            return;
+          }
+          if (!triggerTreeTransformation()) {
             setMode(state.mode === 'tree' ? 'photos' : 'tree');
           }
         } else if (e.key === '1') {
@@ -1008,6 +1009,14 @@
         return 'neutral';
       }
 
+      function stopCamera() {
+        cameraActive = false;
+        cancelAnimationFrame(gestureLoopId);
+        mpStream?.getTracks().forEach((t) => t.stop());
+        mpStream = null;
+        prevHandX = null;
+      }
+
       async function startCamera() {
         if (cameraActive) return;
         try {
@@ -1031,6 +1040,10 @@
           });
 
           mpHands.onResults((results) => {
+            // Once finale begins or show has ended, all gestures are disabled
+            if (state.phase === 'finale_morph' || state.phase === 'sleigh_flyaway' || state.phase === 'ended') {
+              return;
+            }
             const hands = results.multiHandLandmarks;
             if (hands && hands.length > 0) {
               const lm = hands[0];
@@ -1611,6 +1624,7 @@
           if (state.flyAwayP >= 1) {
             state.flyAwayP = 1;
             state.phase = 'ended';
+            stopCamera(); // Show is over: disable gestures & release camera
           }
         }
 
