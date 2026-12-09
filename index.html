@@ -258,12 +258,15 @@
 
   <div class="hud-bottom">
     <div class="hint-line">
-      ✊ 握拳聚树 · 🖐️ 张手照片墙 · 🤏 捏合抓取放大 · 👋 挥手移照片 · Space/点击触发
+      ✊ 握拳聚树 · 🖐️ 张手照片墙 · 🤏 捏合放大 · 👋 挥手移照片 · ✌️ 剪刀手变雪橇飞走 · E 谢幕飞走
     </div>
     <div class="control-bar">
       <button class="btn" id="btnReplay">🎅 雪橇开场</button>
       <button class="btn active" id="btnTree">🎄 圣诞树</button>
       <button class="btn" id="btnPhotos">🖼️ 照片墙</button>
+      <button class="btn" id="btnFlyAway">🛷 变雪橇飞走</button>
+      <button class="btn" id="btnMusic">🎵 音乐: 关</button>
+      <button class="btn" id="btnLoadMusic">🎶 选Lonely Christmas</button>
       <button class="btn" id="btnCamera">📷 开启手势</button>
       <button class="btn" id="btnUpload">📁 导入照片</button>
       <button class="btn" id="btnFullscreen">⛶ 全屏</button>
@@ -271,6 +274,8 @@
   </div>
 
   <input type="file" id="photoInput" accept="image/*" multiple />
+  <input type="file" id="musicInput" accept="audio/*" />
+  <audio id="bgmAudio" loop preload="auto" src="lonely_christmas.mp3"></audio>
   <div class="toast" id="toast"></div>
 
   <script>
@@ -292,10 +297,15 @@
       const btnReplay = document.getElementById('btnReplay');
       const btnTree = document.getElementById('btnTree');
       const btnPhotos = document.getElementById('btnPhotos');
+      const btnFlyAway = document.getElementById('btnFlyAway');
+      const btnMusic = document.getElementById('btnMusic');
+      const btnLoadMusic = document.getElementById('btnLoadMusic');
       const btnCamera = document.getElementById('btnCamera');
       const btnUpload = document.getElementById('btnUpload');
       const btnFullscreen = document.getElementById('btnFullscreen');
       const photoInput = document.getElementById('photoInput');
+      const musicInput = document.getElementById('musicInput');
+      const bgmAudio = document.getElementById('bgmAudio');
 
       let W = window.innerWidth;
       let H = window.innerHeight;
@@ -352,10 +362,12 @@
       // ============================================================
       const state = {
         mode: 'tree',         // 'tree' | 'photos'
-        phase: 'sleigh_enter',// 'sleigh_enter' | 'sleigh_wait' | 'sleigh_shatter' | 'growing' | 'ready'
+        phase: 'sleigh_enter',// 'sleigh_enter' | 'sleigh_wait' | 'sleigh_shatter' | 'growing' | 'ready' | 'finale_morph' | 'sleigh_flyaway' | 'ended'
         sleighEnterP: 0,      // 0 -> 1 (fly in and hover)
         sleighShatterP: 0,    // 0 -> 1 (shatter after 1st gesture)
         growProgress: 0,      // 0 -> 1
+        finaleMorphP: 0,      // 0 -> 1 (tree dissolves back into sleigh)
+        flyAwayP: 0,          // 0 -> 1 (sleigh flies away to top-right sky)
         photoMix: 0,          // 0 (tree) -> 1 (photo explosion)
         rotY: 0,
         targetRotY: 0,
@@ -405,10 +417,10 @@
       }
 
       // ============================================================
-      // 3. Background Starfield & Ambient Snow
+      // 3. Background Starfield, Snowfall, 3D Ambient Fireflies & Shooting Stars
       // ============================================================
       const bgStars = [];
-      for (let i = 0; i < 220; i++) {
+      for (let i = 0; i < 240; i++) {
         bgStars.push({
           x: Math.random(),
           y: Math.random(),
@@ -417,9 +429,61 @@
           vx: (Math.random() - 0.5) * 0.00004,
           phase: Math.random() * Math.PI * 2,
           speed: 0.8 + Math.random() * 2.2,
-          warm: Math.random() < 0.18,
+          warm: Math.random() < 0.2,
         });
       }
+
+      // Gentle falling glowing snowflakes across the whole canvas
+      const ambientSnow = [];
+      for (let i = 0; i < 110; i++) {
+        ambientSnow.push({
+          x: Math.random(),
+          y: Math.random(),
+          size: 3.5 + Math.random() * 6.5,
+          vy: 0.025 + Math.random() * 0.055,
+          swayAmp: 0.012 + Math.random() * 0.022,
+          swaySpeed: 0.6 + Math.random() * 1.4,
+          phase: Math.random() * Math.PI * 2,
+          alpha: 0.22 + Math.random() * 0.45,
+        });
+      }
+
+      // 3D floating aurora/firefly particles orbiting all around the tree periphery
+      const ambientFireflies = [];
+      for (let i = 0; i < 150; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const radius = 215 + Math.random() * 320;
+        ambientFireflies.push({
+          angle,
+          radius,
+          y: (Math.random() - 0.5) * 480,
+          orbitSpeed: (Math.random() < 0.5 ? 1 : -1) * (0.08 + Math.random() * 0.18),
+          bobAmp: 12 + Math.random() * 24,
+          bobSpeed: 0.7 + Math.random() * 1.6,
+          size: 3.5 + Math.random() * 6.2,
+          phase: Math.random() * Math.PI * 2,
+          alpha: 0.3 + Math.random() * 0.52,
+          sprite: Math.random() < 0.42 ? SPRITES.gold : (Math.random() < 0.55 ? SPRITES.iceBlue : SPRITES.lavender),
+        });
+      }
+
+      // Periodic shooting stars streaking across the upper night sky
+      const shootingStars = [];
+      let nextMeteorTime = 2.5;
+      function spawnShootingStar() {
+        shootingStars.push({
+          x: W * (0.1 + Math.random() * 0.55),
+          y: H * (0.04 + Math.random() * 0.24),
+          vx: 460 + Math.random() * 280,
+          vy: 140 + Math.random() * 120,
+          life: 0,
+          maxLife: 0.7 + Math.random() * 0.45,
+          len: 75 + Math.random() * 65,
+        });
+      }
+
+      // Sparkling comet trail emitted behind sleigh during fly-away
+      const flyTrailParticles = [];
 
       // ============================================================
       // 4. 3D Christmas Tree Particles (Conical foliage + ornaments + base pool)
@@ -803,7 +867,29 @@
         state.grabOffsetX = -dir * 160;
       }
 
+      function startFinaleFlyAway() {
+        if (state.phase === 'sleigh_enter' || state.phase === 'sleigh_wait') {
+          state.phase = 'sleigh_flyaway';
+          state.flyAwayP = 0;
+        } else if (state.phase !== 'finale_morph' && state.phase !== 'sleigh_flyaway') {
+          state.mode = 'tree';
+          releasePhoto();
+          state.phase = 'finale_morph';
+          state.finaleMorphP = 0;
+          state.flyAwayP = 0;
+        }
+        btnTree.classList.remove('active');
+        btnPhotos.classList.remove('active');
+        btnFlyAway.classList.add('active');
+        modeText.textContent = '圣诞树化作雪橇飞走中...';
+        showToast('🛷 圣诞树重新化作圣诞雪橇，向夜空飞去...');
+      }
+
       function setMode(nextMode) {
+        if (state.phase === 'ended') {
+          replayIntro();
+          return;
+        }
         if (state.phase === 'sleigh_enter' || state.phase === 'sleigh_wait') {
           triggerTreeTransformation();
           return;
@@ -817,6 +903,7 @@
         if (!isPhoto) releasePhoto();
         btnTree.classList.toggle('active', !isPhoto);
         btnPhotos.classList.toggle('active', isPhoto);
+        btnFlyAway.classList.remove('active');
         modeText.textContent = isPhoto ? '3D 照片墙模式' : '圣诞树模式';
       }
 
@@ -829,15 +916,120 @@
         state.phase = 'sleigh_enter';
         state.sleighEnterP = 0;
         state.sleighShatterP = 0;
+        state.finaleMorphP = 0;
+        state.flyAwayP = 0;
         state.growProgress = 0;
+        flyTrailParticles.length = 0;
         btnTree.classList.add('active');
         btnPhotos.classList.remove('active');
+        btnFlyAway.classList.remove('active');
         modeText.textContent = '雪橇进场中...';
       }
+
+      // ============================================================
+      // 8.5 Background Music (Lonely Christmas MP3 + Built-in Winter Piano Fallback)
+      // ============================================================
+      let musicOn = false;
+      let hasCustomMp3 = false;
+      let audioCtx = null;
+      let synthTimer = null;
+      let synthStep = 0;
+
+      // Gentle winter ballad piano/music-box progression (fallback when lonely_christmas.mp3 not present)
+      const BALLAD_NOTES = [
+        293.66, 369.99, 440.00, 587.33, 554.37, 440.00, 369.99, 440.00,
+        246.94, 369.99, 493.88, 587.33, 493.88, 369.99, 329.63, 369.99,
+        196.00, 293.66, 392.00, 493.88, 440.00, 392.00, 369.99, 293.66,
+        220.00, 329.63, 440.00, 554.37, 493.88, 440.00, 329.63, 277.18,
+      ];
+
+      function playSynthNote(freq) {
+        if (!audioCtx) return;
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const osc2 = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+
+        osc.type = 'triangle';
+        osc2.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+        osc2.frequency.setValueAtTime(freq * 2, now);
+
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(0.075, now + 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.45);
+
+        osc.connect(gain);
+        osc2.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc2.start(now);
+        osc.stop(now + 1.5);
+        osc2.stop(now + 1.5);
+      }
+
+      function startSynthFallback() {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          audioCtx = new AC();
+        }
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        clearInterval(synthTimer);
+        synthTimer = setInterval(() => {
+          if (!musicOn) return;
+          playSynthNote(BALLAD_NOTES[synthStep % BALLAD_NOTES.length]);
+          synthStep++;
+        }, 560);
+      }
+
+      function stopMusic() {
+        musicOn = false;
+        bgmAudio.pause();
+        clearInterval(synthTimer);
+        synthTimer = null;
+        btnMusic.classList.remove('active');
+        btnMusic.textContent = '🎵 音乐: 关';
+      }
+
+      async function startMusic() {
+        musicOn = true;
+        btnMusic.classList.add('active');
+        try {
+          bgmAudio.volume = 0.65;
+          await bgmAudio.play();
+          clearInterval(synthTimer);
+          btnMusic.textContent = hasCustomMp3 ? '🎵 Lonely Christmas' : '🎵 音乐: 开';
+          showToast('🎵 正在播放背景音乐');
+        } catch (_) {
+          // If lonely_christmas.mp3 is not uploaded yet, play built-in gentle winter piano
+          startSynthFallback();
+          btnMusic.textContent = '🎵 圣诞钢琴伴奏';
+          showToast('未检测到 lonely_christmas.mp3，已开启内置钢琴伴奏（可点右方按钮选歌）');
+        }
+      }
+
+      btnMusic.addEventListener('click', () => {
+        if (musicOn) stopMusic();
+        else startMusic();
+      });
+
+      btnLoadMusic.addEventListener('click', () => musicInput.click());
+      musicInput.addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const url = URL.createObjectURL(file);
+        bgmAudio.src = url;
+        hasCustomMp3 = true;
+        clearInterval(synthTimer);
+        startMusic();
+        showToast(`🎶 已加载：${file.name}`);
+        musicInput.value = '';
+      });
 
       btnReplay.addEventListener('click', replayIntro);
       btnTree.addEventListener('click', () => setMode('tree'));
       btnPhotos.addEventListener('click', () => setMode('photos'));
+      btnFlyAway.addEventListener('click', startFinaleFlyAway);
       btnUpload.addEventListener('click', () => photoInput.click());
       btnFullscreen.addEventListener('click', () => {
         if (!document.fullscreenElement) {
@@ -850,7 +1042,9 @@
       window.addEventListener('keydown', (e) => {
         if (e.code === 'Space') {
           e.preventDefault();
-          if (!triggerTreeTransformation()) {
+          if (state.phase === 'ended') {
+            replayIntro();
+          } else if (!triggerTreeTransformation()) {
             setMode(state.mode === 'tree' ? 'photos' : 'tree');
           }
         } else if (e.key === '1') {
@@ -859,6 +1053,11 @@
           setMode('photos');
         } else if (e.key === 'r' || e.key === 'R') {
           replayIntro();
+        } else if (e.key === 'e' || e.key === 'E') {
+          startFinaleFlyAway();
+        } else if (e.key === 'm' || e.key === 'M') {
+          if (musicOn) stopMusic();
+          else startMusic();
         } else if (e.key === 'Escape') {
           releasePhoto();
         } else if (e.key === 'ArrowRight') {
@@ -952,13 +1151,20 @@
         const wrist = lm[0];
         const tips = [8, 12, 16, 20];
         const pips = [6, 10, 14, 18];
+        const ext = [false, false, false, false];
         let extended = 0;
 
         for (let i = 0; i < 4; i++) {
           const tipDist = Math.hypot(lm[tips[i]].x - wrist.x, lm[tips[i]].y - wrist.y);
           const pipDist = Math.hypot(lm[pips[i]].x - wrist.x, lm[pips[i]].y - wrist.y);
-          if (tipDist > pipDist * 1.14) extended++;
+          if (tipDist > pipDist * 1.14) {
+            ext[i] = true;
+            extended++;
+          }
         }
+
+        // Victory / Peace sign (✌️): index + middle extended, ring + pinky folded -> trigger sleigh fly-away finale!
+        if (ext[0] && ext[1] && !ext[2] && !ext[3]) return 'victory';
 
         const thumbTipDist = Math.hypot(lm[4].x - lm[17].x, lm[4].y - lm[17].y);
         const thumbBaseDist = Math.hypot(lm[2].x - lm[17].x, lm[2].y - lm[17].y);
@@ -1058,8 +1264,13 @@
                 }
               }
 
-              // 3) Pinch to grab & enlarge a photo in photo wall mode
-              if (g === 'pinch') {
+              // 3) Pinch to grab & enlarge, Victory to morph back into sleigh & fly away, Open/Fist to switch modes
+              if (g === 'victory') {
+                camLabel.textContent = '✌️ 剪刀手 · 变雪橇飞走';
+                if (stableCount >= 5 && state.phase === 'ready') {
+                  startFinaleFlyAway();
+                }
+              } else if (g === 'pinch') {
                 camLabel.textContent = '🤏 捏合抓取 · 放大照片';
                 if (stableCount >= 3 && state.mode === 'photos' && state.grabbedIndex === -1) {
                   grabPhoto(-1);
@@ -1117,7 +1328,7 @@
       // ============================================================
       // 10. Rendering Helpers
       // ============================================================
-      function drawBackground(t) {
+      function drawBackground(t, dt) {
         // Deep midnight navy radial gradient matching the Douyin video
         const bgGrad = ctx.createRadialGradient(
           W * 0.5, H * 0.48, 20,
@@ -1130,7 +1341,7 @@
         ctx.fillStyle = bgGrad;
         ctx.fillRect(0, 0, W, H);
 
-        // Twinkling ambient stars & gentle falling snow dust
+        // Twinkling ambient stars
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
         for (const s of bgStars) {
@@ -1147,7 +1358,163 @@
           ctx.globalAlpha = twinkle * 0.55;
           ctx.drawImage(s.warm ? SPRITES.gold : SPRITES.iceBlue, px - d / 2, py - d / 2, d, d);
         }
+
+        // Gentle falling glowing snowflakes all around the screen
+        for (const fl of ambientSnow) {
+          fl.y += fl.vy * dt;
+          fl.x += Math.sin(t * fl.swaySpeed + fl.phase) * fl.swayAmp * dt;
+          if (fl.y > 1.04) { fl.y = -0.04; fl.x = Math.random(); }
+          if (fl.x < -0.03) fl.x = 1.03;
+          if (fl.x > 1.03) fl.x = -0.03;
+          const px = fl.x * W;
+          const py = fl.y * H;
+          ctx.globalAlpha = fl.alpha * (0.7 + 0.3 * Math.sin(t * 2 + fl.phase));
+          ctx.drawImage(SPRITES.white, px - fl.size, py - fl.size, fl.size * 2, fl.size * 2);
+        }
+
+        // Periodic shooting stars streaking across upper sky
+        if (t >= nextMeteorTime) {
+          spawnShootingStar();
+          nextMeteorTime = t + 3.2 + Math.random() * 4.5;
+        }
+        for (let i = shootingStars.length - 1; i >= 0; i--) {
+          const m = shootingStars[i];
+          m.life += dt;
+          m.x += m.vx * dt;
+          m.y += m.vy * dt;
+          const p = m.life / m.maxLife;
+          if (p >= 1) {
+            shootingStars.splice(i, 1);
+            continue;
+          }
+          const alpha = Math.sin(p * Math.PI) * 0.85;
+          const mag = Math.hypot(m.vx, m.vy) || 1;
+          const tx = m.x - (m.vx / mag) * m.len;
+          const ty = m.y - (m.vy / mag) * m.len;
+          const grad = ctx.createLinearGradient(m.x, m.y, tx, ty);
+          grad.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
+          grad.addColorStop(0.35, `rgba(155, 215, 255, ${alpha * 0.65})`);
+          grad.addColorStop(1, 'rgba(80, 150, 255, 0)');
+          ctx.strokeStyle = grad;
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.moveTo(m.x, m.y);
+          ctx.lineTo(tx, ty);
+          ctx.stroke();
+          ctx.globalAlpha = alpha;
+          ctx.drawImage(SPRITES.white, m.x - 7, m.y - 7, 14, 14);
+        }
+
+        // 3D floating aurora/firefly particles orbiting around the periphery of the tree
+        for (const f of ambientFireflies) {
+          const ang = f.angle + t * f.orbitSpeed;
+          const fx = Math.cos(ang) * f.radius;
+          const fz = Math.sin(ang) * f.radius;
+          const fy = f.y + Math.sin(t * f.bobSpeed + f.phase) * f.bobAmp;
+          const proj = project(fx, fy, fz);
+          if (!proj) continue;
+          const twinkle = 0.45 + 0.55 * Math.sin(t * 2.4 + f.phase);
+          const sz = f.size * proj.scale * 2.1;
+          ctx.globalAlpha = f.alpha * twinkle;
+          ctx.drawImage(f.sprite, proj.x - sz / 2, proj.y - sz / 2, sz, sz);
+        }
         ctx.restore();
+      }
+
+      function drawSleighFinale(t, dt) {
+        const baseScale = Math.min(W, H) / 760;
+
+        if (state.phase === 'finale_morph') {
+          // Sleigh outline coalesces from swirling stardust as the tree dissolves
+          const m = Math.min(1, state.finaleMorphP);
+          const ease = 1 - Math.pow(1 - m, 2.5);
+          const cx = W * 0.5;
+          const cy = H * 0.46;
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          for (const pt of sleighPoints) {
+            const scatter = (1 - ease);
+            const sx = cx + pt.lx * baseScale + scatter * scatter * pt.burstVx * 1.1;
+            const sy = cy + pt.ly * baseScale + scatter * scatter * pt.burstVy * 1.1;
+            const alpha = ease * (0.7 + 0.3 * Math.sin(t * 7 + pt.phase));
+            const d = pt.size * (1.8 + scatter * 0.8) * baseScale;
+            ctx.globalAlpha = alpha;
+            ctx.drawImage(pt.sprite, sx - d / 2, sy - d / 2, d, d);
+          }
+          ctx.restore();
+          return;
+        }
+
+        if (state.phase === 'sleigh_flyaway') {
+          const p = Math.min(1, state.flyAwayP);
+          const ease = p * p * (1.4 - 0.4 * p);
+          const cx = W * (0.5 + ease * 0.68);
+          const cy = H * (0.46 - ease * 0.58) - Math.sin(p * Math.PI * 2) * 18;
+          const sc = baseScale * Math.max(0.22, 1 - ease * 0.72);
+          const fade = Math.max(0, 1 - Math.max(0, (p - 0.72) / 0.28));
+
+          // Emit sparkling comet trail particles behind the flying sleigh
+          for (let k = 0; k < 5; k++) {
+            flyTrailParticles.push({
+              x: cx - 70 * sc + (Math.random() - 0.5) * 44 * sc,
+              y: cy + 16 * sc + (Math.random() - 0.5) * 34 * sc,
+              vx: -50 - Math.random() * 90,
+              vy: 15 + Math.random() * 50,
+              life: 0,
+              maxLife: 0.9 + Math.random() * 0.7,
+              size: (4 + Math.random() * 6) * sc,
+              sprite: Math.random() < 0.55 ? SPRITES.gold : SPRITES.iceBlue,
+            });
+          }
+
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          for (const pt of sleighPoints) {
+            const sx = cx + pt.lx * sc;
+            const sy = cy + pt.ly * sc;
+            const d = pt.size * 1.85 * sc;
+            ctx.globalAlpha = fade * (0.72 + 0.28 * Math.sin(t * 8 + pt.phase));
+            ctx.drawImage(pt.sprite, sx - d / 2, sy - d / 2, d, d);
+          }
+          ctx.restore();
+        }
+
+        // Update & draw comet trail particles
+        if (flyTrailParticles.length) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          for (let i = flyTrailParticles.length - 1; i >= 0; i--) {
+            const tp = flyTrailParticles[i];
+            tp.life += dt;
+            tp.x += tp.vx * dt;
+            tp.y += tp.vy * dt;
+            const r = tp.life / tp.maxLife;
+            if (r >= 1) {
+              flyTrailParticles.splice(i, 1);
+              continue;
+            }
+            const d = tp.size * (1.8 - r);
+            ctx.globalAlpha = (1 - r) * 0.85;
+            ctx.drawImage(tp.sprite, tp.x - d / 2, tp.y - d / 2, d, d);
+          }
+          ctx.restore();
+        }
+
+        if (state.phase === 'ended') {
+          const pulse = 0.72 + 0.28 * Math.sin(t * 2.2);
+          ctx.save();
+          ctx.globalAlpha = pulse;
+          ctx.textAlign = 'center';
+          ctx.shadowColor = 'rgba(130, 195, 255, 0.85)';
+          ctx.shadowBlur = 18;
+          ctx.fillStyle = '#f2f7ff';
+          ctx.font = 'italic 42px "Great Vibes", "Segoe Script", cursive';
+          ctx.fillText('Merry Christmas', W * 0.5, H * 0.44);
+          ctx.font = '15px "PingFang SC", "Microsoft YaHei", sans-serif';
+          ctx.fillStyle = 'rgba(215, 234, 255, 0.85)';
+          ctx.fillText('✨ 圣诞雪橇已飞向远方夜空 · 按 Space 或点「🎅 雪橇开场」再看一遍', W * 0.5, H * 0.52);
+          ctx.restore();
+        }
       }
 
       function drawSleighIntro(t) {
@@ -1448,7 +1815,7 @@
           fpsTimer = now;
         }
 
-        // Phase progression: sleigh enters -> WAITS for 1st gesture -> shatters -> tree grows -> ready
+        // Phase progression: sleigh enters -> WAITS for 1st gesture -> shatters -> tree grows -> ready -> finale_morph -> sleigh_flyaway -> ended
         if (state.phase === 'sleigh_enter') {
           state.sleighEnterP += dt * 0.45;
           if (state.sleighEnterP >= 1) {
@@ -1470,6 +1837,22 @@
             state.phase = 'ready';
             modeText.textContent = state.mode === 'photos' ? '3D 照片墙模式' : '圣诞树模式';
           }
+        } else if (state.phase === 'finale_morph') {
+          state.finaleMorphP += dt * 0.52;
+          state.growProgress = Math.max(0, 1 - state.finaleMorphP * 1.15);
+          if (state.finaleMorphP >= 1) {
+            state.finaleMorphP = 1;
+            state.growProgress = 0;
+            state.phase = 'sleigh_flyaway';
+            state.flyAwayP = 0;
+          }
+        } else if (state.phase === 'sleigh_flyaway') {
+          state.flyAwayP += dt * 0.34;
+          if (state.flyAwayP >= 1) {
+            state.flyAwayP = 1;
+            state.phase = 'ended';
+            modeText.textContent = '雪橇已飞向夜空';
+          }
         }
 
         // Smooth transition between tree and photo gallery, plus grabbed photo zoom
@@ -1490,12 +1873,17 @@
         state.rotY += (state.targetRotY - state.rotY) * Math.min(1, dt * 7);
         state.rotX += (state.targetRotX - state.rotX) * Math.min(1, dt * 7);
 
-        // 1. Background + stars
-        drawBackground(state.time);
+        // 1. Background + stars + snow + 3D ambient fireflies + shooting stars
+        drawBackground(state.time, dt);
 
         // 2. Santa sleigh intro / hover / shatter
         if (state.phase === 'sleigh_enter' || state.phase === 'sleigh_wait' || state.phase === 'sleigh_shatter') {
           drawSleighIntro(state.time);
+        }
+
+        // 2.5 Finale morph back into sleigh & fly away
+        if (state.phase === 'finale_morph' || state.phase === 'sleigh_flyaway' || state.phase === 'ended' || flyTrailParticles.length) {
+          drawSleighFinale(state.time, dt);
         }
 
         const growP = state.growProgress;

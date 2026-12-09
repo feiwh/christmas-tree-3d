@@ -114,12 +114,18 @@ class HandTracker:
         wrist = lm[0]
         tips = (8, 12, 16, 20)
         pips = (6, 10, 14, 18)
+        ext = [False, False, False, False]
         extended = 0
-        for tip_i, pip_i in zip(tips, pips):
+        for idx_f, (tip_i, pip_i) in enumerate(zip(tips, pips)):
             d_tip = math.hypot(lm[tip_i].x - wrist.x, lm[tip_i].y - wrist.y)
             d_pip = math.hypot(lm[pip_i].x - wrist.x, lm[pip_i].y - wrist.y)
             if d_tip > d_pip * 1.14:
+                ext[idx_f] = True
                 extended += 1
+
+        # ✌️ 剪刀手（食指+中指伸出，无名指+小指弯曲）：触发圣诞树变雪橇飞走
+        if ext[0] and ext[1] and not ext[2] and not ext[3]:
+            return "victory"
 
         d_thumb_tip = math.hypot(lm[4].x - lm[17].x, lm[4].y - lm[17].y)
         d_thumb_base = math.hypot(lm[2].x - lm[17].x, lm[2].y - lm[17].y)
@@ -525,12 +531,50 @@ def main():
             sprite_cache[key] = pygame.transform.smoothscale(base_sprites[kind], (q, q))
         return sprite_cache[key]
 
-    # 生成背景星空
+    # 生成背景星空、飘落发光雪花、外围 3D 环绕流光萤火与流星
     bg_stars = [
         [random.random(), random.random(), random.uniform(4, 10), random.uniform(0.01, 0.03),
          random.uniform(0, math.tau), "gold" if random.random() < 0.2 else "ice"]
-        for _ in range(160)
+        for _ in range(170)
     ]
+    ambient_snow = [
+        [random.random(), random.random(), random.uniform(6, 14), random.uniform(0.028, 0.065),
+         random.uniform(0.01, 0.025), random.uniform(0.6, 1.5), random.uniform(0, math.tau)]
+        for _ in range(85)
+    ]
+    ambient_fireflies = [
+        {
+            "ang": random.uniform(0, math.tau),
+            "rad": random.uniform(215, 520),
+            "y": random.uniform(-240, 230),
+            "spd": random.choice((-1, 1)) * random.uniform(0.08, 0.18),
+            "bob_a": random.uniform(12, 24),
+            "bob_s": random.uniform(0.7, 1.6),
+            "sz": random.uniform(7, 14),
+            "phase": random.uniform(0, math.tau),
+            "kind": "gold" if random.random() < 0.42 else ("ice" if random.random() < 0.55 else "lav"),
+        }
+        for _ in range(110)
+    ]
+    shooting_stars = []
+    next_meteor_t = 2.5
+    fly_trail = []
+
+    # 背景音乐初始化（自动查找同目录 lonely_christmas.mp3，按 M 可开关/选择音频）
+    music_on = False
+    music_loaded = False
+    bgm_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lonely_christmas.mp3")
+    try:
+        pygame.mixer.init()
+        if os.path.exists(bgm_path):
+            pygame.mixer.music.load(bgm_path)
+            pygame.mixer.music.set_volume(0.65)
+            pygame.mixer.music.play(-1)
+            music_loaded = True
+            music_on = True
+            print("[音乐] 已自动加载并播放 lonely_christmas.mp3")
+    except Exception as e:
+        print(f"[音乐] 音频初始化跳过: {e}")
 
     # 生成 3D 圣诞树粒子 (2200 颗，在纯 Python + Pygame 中稳定 60 FPS)
     N = 2200
@@ -579,11 +623,13 @@ def main():
     photo_cards = build_photo_cards(init_surfs)
 
     # 状态机
-    phase = "sleigh_enter"   # 'sleigh_enter' -> 'sleigh_wait' -> 'sleigh_shatter' -> 'growing' -> 'ready'
+    phase = "sleigh_enter"   # 'sleigh_enter' -> 'sleigh_wait' -> 'sleigh_shatter' -> 'growing' -> 'ready' -> 'finale_morph' -> 'sleigh_flyaway' -> 'ended'
     mode = "tree"            # 'tree' | 'photos'
     sleigh_enter_p = 0.0
     sleigh_shatter_p = 0.0
     grow_p = 0.0
+    finale_morph_p = 0.0
+    fly_away_p = 0.0
     photo_mix = 0.0
 
     rot_y = 0.0
@@ -646,6 +692,45 @@ def main():
         grabbed_idx = (grabbed_idx + direction) % len(photo_cards)
         grab_offset_x = -direction * 180.0
 
+    def start_finale_flyaway():
+        nonlocal phase, mode, grabbed_idx, finale_morph_p, fly_away_p
+        if phase in ("sleigh_enter", "sleigh_wait"):
+            phase = "sleigh_flyaway"
+            fly_away_p = 0.0
+        elif phase not in ("finale_morph", "sleigh_flyaway"):
+            mode = "tree"
+            grabbed_idx = -1
+            phase = "finale_morph"
+            finale_morph_p = 0.0
+            fly_away_p = 0.0
+
+    def toggle_music():
+        nonlocal music_on, music_loaded
+        if not music_loaded:
+            root = tk.Tk()
+            root.withdraw()
+            path = filedialog.askopenfilename(
+                title="选择陈奕迅 Lonely Christmas (MP3/WAV/OGG)",
+                filetypes=[("音频文件", "*.mp3;*.wav;*.ogg")],
+            )
+            root.destroy()
+            if path:
+                try:
+                    pygame.mixer.music.load(path)
+                    pygame.mixer.music.set_volume(0.65)
+                    pygame.mixer.music.play(-1)
+                    music_loaded = True
+                    music_on = True
+                except Exception as e:
+                    print(f"[音乐] 加载失败: {e}")
+            return
+        if music_on:
+            pygame.mixer.music.pause()
+            music_on = False
+        else:
+            pygame.mixer.music.unpause()
+            music_on = True
+
     def import_photos_dialog():
         nonlocal photo_cards, mode, phase, grow_p
         root = tk.Tk()
@@ -685,7 +770,18 @@ def main():
                     else:
                         running = False
                 elif ev.key == pygame.K_SPACE:
-                    if not trigger_tree():
+                    if phase == "ended":
+                        phase = "sleigh_enter"
+                        mode = "tree"
+                        sleigh_enter_p = 0.0
+                        sleigh_shatter_p = 0.0
+                        finale_morph_p = 0.0
+                        fly_away_p = 0.0
+                        grow_p = 0.0
+                        photo_mix = 0.0
+                        grabbed_idx = -1
+                        fly_trail.clear()
+                    elif not trigger_tree():
                         phase = "ready"
                         grow_p = 1.0
                         mode = "photos" if mode == "tree" else "tree"
@@ -696,9 +792,16 @@ def main():
                     mode = "tree"
                     sleigh_enter_p = 0.0
                     sleigh_shatter_p = 0.0
+                    finale_morph_p = 0.0
+                    fly_away_p = 0.0
                     grow_p = 0.0
                     photo_mix = 0.0
                     grabbed_idx = -1
+                    fly_trail.clear()
+                elif ev.key == pygame.K_e:
+                    start_finale_flyaway()
+                elif ev.key == pygame.K_m:
+                    toggle_music()
                 elif ev.key == pygame.K_c:
                     tracker.toggle()
                 elif ev.key == pygame.K_i:
@@ -768,8 +871,10 @@ def main():
                     else:
                         swipe_vel += vx * 1.2
 
-                # 3) 捏合抓取放大 / 张手照片墙 / 握拳圣诞树
-                if g == "pinch" and stable_cnt >= 3 and mode == "photos" and grabbed_idx == -1:
+                # 3) 剪刀手变雪橇飞走 / 捏合抓取放大 / 张手照片墙 / 握拳圣诞树
+                if g == "victory" and stable_cnt >= 5 and phase == "ready":
+                    start_finale_flyaway()
+                elif g == "pinch" and stable_cnt >= 3 and mode == "photos" and grabbed_idx == -1:
                     grabbed_idx = get_frontmost_photo()
                     grab_offset_x = 0.0
                 elif g == "open" and stable_cnt >= 4:
@@ -800,6 +905,19 @@ def main():
             if grow_p >= 1.0:
                 grow_p = 1.0
                 phase = "ready"
+        elif phase == "finale_morph":
+            finale_morph_p += dt * 0.52
+            grow_p = max(0.0, 1.0 - finale_morph_p * 1.15)
+            if finale_morph_p >= 1.0:
+                finale_morph_p = 1.0
+                grow_p = 0.0
+                phase = "sleigh_flyaway"
+                fly_away_p = 0.0
+        elif phase == "sleigh_flyaway":
+            fly_away_p += dt * 0.34
+            if fly_away_p >= 1.0:
+                fly_away_p = 1.0
+                phase = "ended"
 
         target_mix = 1.0 if mode == "photos" else 0.0
         photo_mix += (target_mix - photo_mix) * min(1.0, dt * 4.5)
@@ -816,7 +934,7 @@ def main():
         rot_y += (target_rot_y - rot_y) * min(1.0, dt * 7.0)
         rot_x += (target_rot_x - rot_x) * min(1.0, dt * 7.0)
 
-        # ---- 1. 背景与星空 ----
+        # ---- 1. 背景、星空、飘落发光雪花、流星与外围 3D 流光粒子 ----
         screen.blit(bg, (0, 0))
         for s in bg_stars:
             s[1] += s[3] * dt
@@ -826,6 +944,50 @@ def main():
             sp = get_sprite(s[5], s[2])
             screen.blit(sp, (int(s[0] * W - sp.get_width() // 2), int(s[1] * H - sp.get_height() // 2)),
                         special_flags=pygame.BLEND_RGB_ADD)
+
+        for fl in ambient_snow:
+            fl[1] += fl[3] * dt
+            fl[0] += math.sin(t_now * fl[5] + fl[6]) * fl[4] * dt
+            if fl[1] > 1.04:
+                fl[1] = -0.04
+                fl[0] = random.random()
+            sp = get_sprite("white", fl[2])
+            screen.blit(sp, (int(fl[0] * W - sp.get_width() // 2), int(fl[1] * H - sp.get_height() // 2)),
+                        special_flags=pygame.BLEND_RGB_ADD)
+
+        if t_now >= next_meteor_t:
+            shooting_stars.append([
+                W * random.uniform(0.1, 0.55), H * random.uniform(0.05, 0.25),
+                random.uniform(460, 720), random.uniform(140, 260),
+                0.0, random.uniform(0.65, 1.05), random.uniform(70, 120)
+            ])
+            next_meteor_t = t_now + random.uniform(3.2, 7.2)
+
+        for m in shooting_stars[:]:
+            m[4] += dt
+            m[0] += m[2] * dt
+            m[1] += m[3] * dt
+            if m[4] >= m[5]:
+                shooting_stars.remove(m)
+                continue
+            mag = math.hypot(m[2], m[3]) or 1.0
+            tx = m[0] - (m[2] / mag) * m[6]
+            ty = m[1] - (m[3] / mag) * m[6]
+            pygame.draw.line(screen, (165, 220, 255), (int(m[0]), int(m[1])), (int(tx), int(ty)), 2)
+            sp = get_sprite("white", 12)
+            screen.blit(sp, (int(m[0] - sp.get_width() // 2), int(m[1] - sp.get_height() // 2)),
+                        special_flags=pygame.BLEND_RGB_ADD)
+
+        for f in ambient_fireflies:
+            ang = f["ang"] + t_now * f["spd"]
+            fx = math.cos(ang) * f["rad"]
+            fz = math.sin(ang) * f["rad"]
+            fy = f["y"] + math.sin(t_now * f["bob_s"] + f["phase"]) * f["bob_a"]
+            pr = project_pt(fx, fy, fz)
+            if pr:
+                sp = get_sprite(f["kind"], f["sz"] * pr[2] * 1.4)
+                hw = sp.get_width() // 2
+                screen.blit(sp, (int(pr[0]) - hw, int(pr[1]) - hw), special_flags=pygame.BLEND_RGB_ADD)
 
         # ---- 2. 圣诞雪橇进场 / 悬停等待 / 炸裂 ----
         if phase in ("sleigh_enter", "sleigh_wait", "sleigh_shatter"):
@@ -847,6 +1009,57 @@ def main():
             if phase == "sleigh_wait":
                 tip = font_hint.render("✨ 雪橇已就位：请做出第一轮手势（握拳 / 张手 / 挥手）或按 Space / 点击屏幕，召唤圣诞树", True, (225, 240, 255))
                 screen.blit(tip, tip.get_rect(center=(W // 2, int(cy + 115 * sc))))
+
+        # ---- 2.5 谢幕：圣诞树变回雪橇飞走 ----
+        if phase == "finale_morph":
+            ease = 1.0 - (1.0 - min(1.0, finale_morph_p)) ** 2.5
+            sc = min(W, H) / 760.0
+            cx, cy = W * 0.5, H * 0.46
+            scatter = 1.0 - ease
+            for pt in sleigh_pts:
+                sx = cx + pt["lx"] * sc + scatter * scatter * pt["vx"] * 1.1
+                sy = cy + pt["ly"] * sc + scatter * scatter * pt["vy"] * 1.1
+                sp = get_sprite(pt["kind"], pt["size"] * sc * (0.6 + 0.5 * ease))
+                screen.blit(sp, (int(sx - sp.get_width() // 2), int(sy - sp.get_height() // 2)),
+                            special_flags=pygame.BLEND_RGB_ADD)
+        elif phase == "sleigh_flyaway":
+            p = min(1.0, fly_away_p)
+            ease = p * p * (1.4 - 0.4 * p)
+            cx = W * (0.5 + ease * 0.68)
+            cy = H * (0.46 - ease * 0.58) - math.sin(p * math.tau) * 18
+            sc = (min(W, H) / 760.0) * max(0.22, 1.0 - ease * 0.72)
+            for _ in range(4):
+                fly_trail.append([
+                    cx - 70 * sc + random.uniform(-22, 22) * sc,
+                    cy + 16 * sc + random.uniform(-16, 16) * sc,
+                    random.uniform(-130, -45), random.uniform(15, 65),
+                    0.0, random.uniform(0.8, 1.4), random.uniform(6, 14) * sc,
+                    "gold" if random.random() < 0.55 else "ice"
+                ])
+            if p < 0.96:
+                for pt in sleigh_pts:
+                    sx = cx + pt["lx"] * sc
+                    sy = cy + pt["ly"] * sc
+                    sp = get_sprite(pt["kind"], pt["size"] * sc)
+                    screen.blit(sp, (int(sx - sp.get_width() // 2), int(sy - sp.get_height() // 2)),
+                                special_flags=pygame.BLEND_RGB_ADD)
+
+        for tp in fly_trail[:]:
+            tp[4] += dt
+            tp[0] += tp[2] * dt
+            tp[1] += tp[3] * dt
+            if tp[4] >= tp[5]:
+                fly_trail.remove(tp)
+                continue
+            sp = get_sprite(tp[7], tp[6] * (1.0 - tp[4] / tp[5]))
+            screen.blit(sp, (int(tp[0] - sp.get_width() // 2), int(tp[1] - sp.get_height() // 2)),
+                        special_flags=pygame.BLEND_RGB_ADD)
+
+        if phase == "ended":
+            m_txt = font_merry.render("Merry Christmas", True, (242, 248, 255))
+            screen.blit(m_txt, m_txt.get_rect(center=(W // 2, int(H * 0.44))))
+            end_tip = font_hint.render("✨ 圣诞雪橇已飞向远方夜空 · 按 Space 或 R 再看一遍", True, (205, 228, 255))
+            screen.blit(end_tip, end_tip.get_rect(center=(W // 2, int(H * 0.52))))
 
         # ---- 3. 3D 圣诞树粒子 (NumPy 批量投影加速) ----
         if grow_p > 0.01:
@@ -1000,7 +1213,7 @@ def main():
             pygame.draw.rect(screen, (130, 190, 255), cam_rect, 1, border_radius=6)
 
         hud_bot = font_ui.render(
-            "手势：✊握拳聚树 · 🖐️张手照片墙 · 🤏捏合抓照片放大 · 👋挥手移照片  |  按键：Space切换 · I导入照片 · R重播 · C摄像头 · ←→切换",
+            "手势：✊聚树 · 🖐️照片墙 · 🤏捏合放大 · 👋挥手移照片 · ✌️变雪橇飞走  |  按键：Space切换 · E飞走 · M音乐 · I照片 · R重播 · C摄像头",
             True, (165, 200, 245)
         )
         screen.blit(hud_bot, hud_bot.get_rect(center=(W // 2, H - 24)))
