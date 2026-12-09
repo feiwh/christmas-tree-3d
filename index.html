@@ -1,0 +1,1597 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D 粒子圣诞树 · 手势交互版</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Great+Vibes&display=swap');
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #020510;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: #e6f0ff;
+    }
+
+    #scene {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: grab;
+    }
+
+    #scene:active {
+      cursor: grabbing;
+    }
+
+    /* Top-right status HUD */
+    .hud-top-right {
+      position: fixed;
+      top: 16px;
+      right: 18px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+      z-index: 20;
+      pointer-events: none;
+    }
+
+    .status-pills {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      pointer-events: auto;
+    }
+
+    .pill {
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(12, 24, 54, 0.62);
+      border: 1px solid rgba(130, 185, 255, 0.25);
+      backdrop-filter: blur(10px);
+      font-size: 12px;
+      color: #cfe4ff;
+      letter-spacing: 0.3px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+    }
+
+    .pill .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #67b7ff;
+      box-shadow: 0 0 8px #67b7ff;
+    }
+
+    .pill .dot.active {
+      background: #5ef2b6;
+      box-shadow: 0 0 10px #5ef2b6;
+    }
+
+    .fps-badge {
+      font-size: 11px;
+      color: rgba(180, 212, 255, 0.65);
+      font-variant-numeric: tabular-nums;
+      padding-right: 4px;
+    }
+
+    /* Webcam PiP preview */
+    .cam-preview-wrap {
+      position: fixed;
+      top: 74px;
+      right: 18px;
+      width: 176px;
+      height: 132px;
+      border-radius: 12px;
+      overflow: hidden;
+      background: rgba(6, 12, 28, 0.8);
+      border: 1px solid rgba(130, 185, 255, 0.3);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+      z-index: 20;
+      display: none;
+    }
+
+    .cam-preview-wrap.visible {
+      display: block;
+    }
+
+    #camVideo {
+      display: none;
+    }
+
+    #camCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      transform: scaleX(-1);
+    }
+
+    .cam-label {
+      position: absolute;
+      left: 8px;
+      bottom: 6px;
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(3, 8, 22, 0.72);
+      color: #d7ecff;
+      border: 1px solid rgba(130, 185, 255, 0.25);
+    }
+
+    /* Bottom control dock */
+    .hud-bottom {
+      position: fixed;
+      left: 50%;
+      bottom: 14px;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      z-index: 20;
+      max-width: calc(100vw - 24px);
+    }
+
+    .hint-line {
+      font-size: 11px;
+      color: rgba(196, 220, 255, 0.58);
+      letter-spacing: 0.3px;
+      text-align: center;
+      text-shadow: 0 0 10px rgba(100, 170, 255, 0.3);
+      white-space: nowrap;
+    }
+
+    .control-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 8px;
+      border-radius: 999px;
+      background: rgba(9, 18, 42, 0.58);
+      border: 1px solid rgba(130, 185, 255, 0.22);
+      backdrop-filter: blur(12px);
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid rgba(140, 192, 255, 0.18);
+      background: rgba(24, 46, 92, 0.45);
+      color: #dcecff;
+      font-size: 11.5px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: all 0.2s ease;
+      white-space: nowrap;
+    }
+
+    .btn:hover {
+      background: rgba(58, 108, 200, 0.55);
+      border-color: rgba(170, 215, 255, 0.5);
+      color: #ffffff;
+      box-shadow: 0 0 14px rgba(100, 175, 255, 0.35);
+      transform: translateY(-1px);
+    }
+
+    .btn.active {
+      background: rgba(88, 152, 255, 0.45);
+      border-color: rgba(175, 220, 255, 0.72);
+      color: #ffffff;
+      box-shadow: 0 0 16px rgba(110, 185, 255, 0.45);
+    }
+
+    #photoInput {
+      display: none;
+    }
+
+    /* Toast notification */
+    .toast {
+      position: fixed;
+      top: 22px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-14px);
+      padding: 8px 16px;
+      border-radius: 999px;
+      background: rgba(14, 28, 64, 0.85);
+      border: 1px solid rgba(140, 195, 255, 0.35);
+      backdrop-filter: blur(10px);
+      color: #e6f3ff;
+      font-size: 12.5px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+      z-index: 30;
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <div class="hud-top-right">
+    <div class="status-pills">
+      <div class="pill" id="modePill">
+        <span class="dot active" id="modeDot"></span>
+        <span id="modeText">圣诞树模式</span>
+      </div>
+      <div class="pill" id="gesturePill">
+        <span class="dot" id="gestureDot"></span>
+        <span id="gestureText">手势未开启</span>
+      </div>
+    </div>
+    <div class="fps-badge" id="fpsBadge">60 FPS</div>
+  </div>
+
+  <div class="cam-preview-wrap" id="camPreviewWrap">
+    <video id="camVideo" playsinline></video>
+    <canvas id="camCanvas" width="320" height="240"></canvas>
+    <div class="cam-label" id="camLabel">等待手势...</div>
+  </div>
+
+  <div class="hud-bottom">
+    <div class="hint-line">
+      ✊ 握拳聚树 · 🖐️ 张手照片墙 · 🤏 捏合抓取放大 · 👋 挥手移照片 · Space/点击触发
+    </div>
+    <div class="control-bar">
+      <button class="btn" id="btnReplay">🎅 雪橇开场</button>
+      <button class="btn active" id="btnTree">🎄 圣诞树</button>
+      <button class="btn" id="btnPhotos">🖼️ 照片墙</button>
+      <button class="btn" id="btnCamera">📷 开启手势</button>
+      <button class="btn" id="btnUpload">📁 导入照片</button>
+      <button class="btn" id="btnFullscreen">⛶ 全屏</button>
+    </div>
+  </div>
+
+  <input type="file" id="photoInput" accept="image/*" multiple />
+  <div class="toast" id="toast"></div>
+
+  <script>
+    (() => {
+      const canvas = document.getElementById('scene');
+      const ctx = canvas.getContext('2d', { alpha: false });
+
+      const fpsBadge = document.getElementById('fpsBadge');
+      const modeText = document.getElementById('modeText');
+      const gestureDot = document.getElementById('gestureDot');
+      const gestureText = document.getElementById('gestureText');
+      const camPreviewWrap = document.getElementById('camPreviewWrap');
+      const camVideo = document.getElementById('camVideo');
+      const camCanvas = document.getElementById('camCanvas');
+      const camCtx = camCanvas.getContext('2d');
+      const camLabel = document.getElementById('camLabel');
+      const toastEl = document.getElementById('toast');
+
+      const btnReplay = document.getElementById('btnReplay');
+      const btnTree = document.getElementById('btnTree');
+      const btnPhotos = document.getElementById('btnPhotos');
+      const btnCamera = document.getElementById('btnCamera');
+      const btnUpload = document.getElementById('btnUpload');
+      const btnFullscreen = document.getElementById('btnFullscreen');
+      const photoInput = document.getElementById('photoInput');
+
+      let W = window.innerWidth;
+      let H = window.innerHeight;
+      let DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+      function resize() {
+        W = window.innerWidth;
+        H = window.innerHeight;
+        DPR = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(W * DPR);
+        canvas.height = Math.floor(H * DPR);
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      let toastTimer = null;
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2400);
+      }
+
+      // ============================================================
+      // 1. Pre-rendered soft radial glow sprites for 60fps additive bloom
+      // ============================================================
+      function makeGlowSprite(innerColor, midColor, outerColor, size = 64) {
+        const c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        const g = c.getContext('2d');
+        const half = size / 2;
+        const grad = g.createRadialGradient(half, half, 0, half, half, half);
+        grad.addColorStop(0, innerColor);
+        grad.addColorStop(0.22, midColor);
+        grad.addColorStop(0.55, outerColor);
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = grad;
+        g.fillRect(0, 0, size, size);
+        return c;
+      }
+
+      const SPRITES = {
+        white: makeGlowSprite('rgba(255,255,255,1)', 'rgba(225,242,255,0.82)', 'rgba(130,185,255,0.18)'),
+        iceBlue: makeGlowSprite('rgba(240,250,255,1)', 'rgba(135,198,255,0.78)', 'rgba(52,125,255,0.15)'),
+        gold: makeGlowSprite('rgba(255,252,240,1)', 'rgba(255,222,168,0.82)', 'rgba(255,178,95,0.16)'),
+        lavender: makeGlowSprite('rgba(255,248,255,1)', 'rgba(224,204,255,0.75)', 'rgba(150,120,255,0.14)'),
+        sleigh: makeGlowSprite('rgba(255,250,245,1)', 'rgba(255,220,200,0.8)', 'rgba(155,185,255,0.16)'),
+      };
+
+      // ============================================================
+      // 2. Scene State & Camera Controls
+      // ============================================================
+      const state = {
+        mode: 'tree',         // 'tree' | 'photos'
+        phase: 'sleigh_enter',// 'sleigh_enter' | 'sleigh_wait' | 'sleigh_shatter' | 'growing' | 'ready'
+        sleighEnterP: 0,      // 0 -> 1 (fly in and hover)
+        sleighShatterP: 0,    // 0 -> 1 (shatter after 1st gesture)
+        growProgress: 0,      // 0 -> 1
+        photoMix: 0,          // 0 (tree) -> 1 (photo explosion)
+        rotY: 0,
+        targetRotY: 0,
+        rotX: 0.16,
+        targetRotX: 0.16,
+        autoRotateSpeed: 0.0038,
+        swipeVelocity: 0,     // directional momentum from hand wave
+        dragging: false,
+        dragMoved: false,
+        lastMouseX: 0,
+        lastMouseY: 0,
+        grabbedIndex: -1,     // index of zoomed/grabbed photo card (-1 = none)
+        grabMix: 0,           // 0 -> 1 smooth zoom transition
+        grabOffsetX: 0,       // follows hand swipe when grabbed
+        lastSwipeSwitchTime: 0,
+        time: 0,
+      };
+
+      // Tree 3D dimensions (normalized world units)
+      const TREE_HEIGHT = 410;
+      const TREE_BASE_Y = 195;     // bottom of tree in world Y (positive is down)
+      const TREE_TOP_Y = TREE_BASE_Y - TREE_HEIGHT; // -215
+      const TREE_MAX_RADIUS = 165;
+
+      function project(x, y, z, rotY = state.rotY, rotX = state.rotX) {
+        const cosY = Math.cos(rotY);
+        const sinY = Math.sin(rotY);
+        let x1 = x * cosY - z * sinY;
+        let z1 = x * sinY + z * cosY;
+
+        const cosX = Math.cos(rotX);
+        const sinX = Math.sin(rotX);
+        let y2 = y * cosX - z1 * sinX;
+        let z2 = y * sinX + z1 * cosX;
+
+        const fov = Math.min(W, H) * 0.78;
+        const camDist = 660;
+        const denom = camDist + z2;
+        if (denom <= 20) return null;
+        const scale = fov / denom;
+        return {
+          x: W * 0.5 + x1 * scale,
+          y: H * 0.42 + y2 * scale,
+          scale,
+          z: z2,
+        };
+      }
+
+      // ============================================================
+      // 3. Background Starfield & Ambient Snow
+      // ============================================================
+      const bgStars = [];
+      for (let i = 0; i < 220; i++) {
+        bgStars.push({
+          x: Math.random(),
+          y: Math.random(),
+          r: 0.5 + Math.random() * 1.6,
+          vy: 0.00004 + Math.random() * 0.00014,
+          vx: (Math.random() - 0.5) * 0.00004,
+          phase: Math.random() * Math.PI * 2,
+          speed: 0.8 + Math.random() * 2.2,
+          warm: Math.random() < 0.18,
+        });
+      }
+
+      // ============================================================
+      // 4. 3D Christmas Tree Particles (Conical foliage + ornaments + base pool)
+      // ============================================================
+      const treeParticles = [];
+      const TREE_PARTICLE_COUNT = 3200;
+
+      for (let i = 0; i < TREE_PARTICLE_COUNT; i++) {
+        // Height ratio h: 0 at base, 1 at apex. Slight bias toward denser lower-mid cone
+        const h = Math.pow(Math.random(), 0.78);
+        const y = TREE_BASE_Y - h * TREE_HEIGHT;
+
+        // Subtle flared Christmas tree tiers (5 bough layers)
+        const tierWave = Math.sin(h * Math.PI * 10) * 0.075;
+        const coneR = Math.max(2, (1 - h) * TREE_MAX_RADIUS * (1 + tierWave));
+
+        // Mix of dense outer shell and luminous inner volume
+        const radialFill = Math.random() < 0.72
+          ? 0.72 + Math.random() * 0.32
+          : Math.sqrt(Math.random()) * 0.75;
+        const r = coneR * radialFill;
+        const angle = Math.random() * Math.PI * 2;
+
+        const isOrnament = Math.random() < 0.085;
+        let sprite = SPRITES.white;
+        if (isOrnament) {
+          sprite = Math.random() < 0.65 ? SPRITES.gold : SPRITES.lavender;
+        } else if (Math.random() < 0.42) {
+          sprite = SPRITES.iceBlue;
+        }
+
+        // Explosion scatter vector when photo mode activates
+        const exAngle = angle + (Math.random() - 0.5) * 1.6;
+        const exRadius = 190 + Math.random() * 340;
+        const exY = (Math.random() - 0.5) * 340 - 30;
+
+        treeParticles.push({
+          h,
+          baseX: Math.cos(angle) * r,
+          baseY: y + (Math.random() - 0.5) * 8,
+          baseZ: Math.sin(angle) * r,
+          exX: Math.cos(exAngle) * exRadius,
+          exY,
+          exZ: Math.sin(exAngle) * exRadius,
+          size: isOrnament ? 6.5 + Math.random() * 6.5 : 2.2 + Math.random() * 4.4,
+          alpha: isOrnament ? 0.85 : 0.48 + Math.random() * 0.45,
+          twinklePhase: Math.random() * Math.PI * 2,
+          twinkleSpeed: 1.5 + Math.random() * 3.5,
+          sprite,
+          keepInPhotoMode: h < 0.24, // Keep base swirling ring visible beneath photo cards!
+        });
+      }
+
+      // Base glowing mist & ring dust beneath the tree
+      const baseDust = [];
+      for (let i = 0; i < 420; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const ringBias = Math.random() < 0.55
+          ? 0.78 + Math.random() * 0.36
+          : Math.sqrt(Math.random()) * 1.25;
+        const r = TREE_MAX_RADIUS * ringBias;
+        baseDust.push({
+          x: Math.cos(angle) * r,
+          y: TREE_BASE_Y + 6 + (Math.random() - 0.5) * 14,
+          z: Math.sin(angle) * r,
+          size: 2.2 + Math.random() * 4.6,
+          alpha: 0.25 + Math.random() * 0.5,
+          phase: Math.random() * Math.PI * 2,
+          speed: 1.2 + Math.random() * 2.5,
+          sprite: Math.random() < 0.5 ? SPRITES.iceBlue : SPRITES.white,
+        });
+      }
+
+      // Spiral ribbon sparkle trail particles
+      const spiralSparkles = [];
+      const SPIRAL_TURNS = 4.85;
+      for (let i = 0; i < 480; i++) {
+        const t = i / 480; // 0 = base, 1 = tip
+        spiralSparkles.push({
+          t,
+          offsetR: (Math.random() - 0.5) * 10,
+          offsetY: (Math.random() - 0.5) * 8,
+          size: 2.5 + Math.random() * 4.5,
+          phase: Math.random() * Math.PI * 2,
+          speed: 2 + Math.random() * 3,
+          sprite: Math.random() < 0.7 ? SPRITES.iceBlue : SPRITES.white,
+        });
+      }
+
+      // ============================================================
+      // 5. Glowing 3D Gift Box at Bottom-Right of Tree Base
+      // ============================================================
+      const giftBoxParticles = [];
+      const GIFT_CENTER = { x: 146, y: TREE_BASE_Y - 12, z: 68 };
+      const GIFT_SIZE = 28;
+      // Generate glowing edges + faces + ribbon cross for the 3D gift cube
+      function buildGiftBox() {
+        const half = GIFT_SIZE / 2;
+        // Cube edges
+        const corners = [
+          [-half, -half, -half], [half, -half, -half],
+          [half, half, -half], [-half, half, -half],
+          [-half, -half, half], [half, -half, half],
+          [half, half, half], [-half, half, half],
+        ];
+        const edges = [
+          [0,1],[1,2],[2,3],[3,0],
+          [4,5],[5,6],[6,7],[7,4],
+          [0,4],[1,5],[2,6],[3,7],
+        ];
+        edges.forEach(([a, b]) => {
+          for (let s = 0; s <= 10; s++) {
+            const u = s / 10;
+            giftBoxParticles.push({
+              x: GIFT_CENTER.x + corners[a][0] + (corners[b][0] - corners[a][0]) * u,
+              y: GIFT_CENTER.y + corners[a][1] + (corners[b][1] - corners[a][1]) * u,
+              z: GIFT_CENTER.z + corners[a][2] + (corners[b][2] - corners[a][2]) * u,
+              size: 3.4,
+              sprite: SPRITES.gold,
+              alpha: 0.82,
+            });
+          }
+        });
+        // Bright vertical & top ribbon bands
+        for (let s = -half; s <= half; s += 2.6) {
+          giftBoxParticles.push(
+            { x: GIFT_CENTER.x, y: GIFT_CENTER.y + s, z: GIFT_CENTER.z + half + 0.5, size: 4.5, sprite: SPRITES.white, alpha: 0.95 },
+            { x: GIFT_CENTER.x, y: GIFT_CENTER.y + s, z: GIFT_CENTER.z - half - 0.5, size: 4.2, sprite: SPRITES.white, alpha: 0.85 },
+            { x: GIFT_CENTER.x + half + 0.5, y: GIFT_CENTER.y + s, z: GIFT_CENTER.z, size: 4.5, sprite: SPRITES.white, alpha: 0.95 },
+            { x: GIFT_CENTER.x - half - 0.5, y: GIFT_CENTER.y + s, z: GIFT_CENTER.z, size: 4.2, sprite: SPRITES.white, alpha: 0.85 },
+            { x: GIFT_CENTER.x + s, y: GIFT_CENTER.y - half - 0.5, z: GIFT_CENTER.z, size: 4.5, sprite: SPRITES.gold, alpha: 0.95 },
+            { x: GIFT_CENTER.x, y: GIFT_CENTER.y - half - 0.5, z: GIFT_CENTER.z + s, size: 4.5, sprite: SPRITES.gold, alpha: 0.95 },
+          );
+        }
+        // Subtle warm fill sparkles inside gift box
+        for (let i = 0; i < 45; i++) {
+          giftBoxParticles.push({
+            x: GIFT_CENTER.x + (Math.random() - 0.5) * GIFT_SIZE * 0.9,
+            y: GIFT_CENTER.y + (Math.random() - 0.5) * GIFT_SIZE * 0.9,
+            z: GIFT_CENTER.z + (Math.random() - 0.5) * GIFT_SIZE * 0.9,
+            size: 3.2 + Math.random() * 2.5,
+            sprite: SPRITES.gold,
+            alpha: 0.55,
+          });
+        }
+      }
+      buildGiftBox();
+
+      // ============================================================
+      // 6. Santa Sleigh & Leaping Reindeer Particle Intro
+      // ============================================================
+      const sleighPoints = [];
+      function buildSleighOutline() {
+        const strokes = [
+          // Sleigh runner
+          [[-120, 38], [-92, 46], [-50, 44], [-10, 32], [8, 18]],
+          // Sleigh runner lower curve
+          [[-114, 48], [-76, 54], [-34, 48], [6, 30]],
+          // Sleigh body
+          [[-124, 10], [-110, 30], [-70, 34], [-32, 26], [-12, 6], [-24, -4], [-42, 6], [-72, 10], [-106, 4], [-124, 10]],
+          // Gift sack & Santa silhouette
+          [[-112, 4], [-116, -12], [-96, -18], [-82, -6]],
+          [[-80, 6], [-78, -14], [-64, -26], [-50, -14], [-48, 6]],
+          // Santa hat
+          [[-70, -24], [-62, -38], [-48, -32], [-54, -22]],
+          // Reins connecting sleigh to reindeer
+          [[-24, 2], [18, 0], [54, -6]],
+          // Reindeer body
+          [[46, -4], [76, -10], [96, -18], [108, -28]],
+          [[48, 4], [74, 2], [92, -6]],
+          // Reindeer neck & head
+          [[92, -14], [104, -36], [122, -40], [116, -28], [102, -22]],
+          // Reindeer antlers
+          [[104, -38], [100, -56], [92, -62]],
+          [[100, -50], [110, -60]],
+          [[108, -38], [118, -54], [128, -58]],
+          // Reindeer leaping legs
+          [[54, 4], [40, 22], [30, 34]],
+          [[60, 4], [52, 24], [46, 34]],
+          [[88, -6], [106, 6], [122, 0]],
+          [[92, -8], [114, -4], [130, -14]],
+          // Sparkle flight trail curve underneath
+          [[-135, 58], [-60, 52], [30, 32], [135, 6]],
+        ];
+
+        strokes.forEach((pts) => {
+          for (let i = 0; i < pts.length - 1; i++) {
+            const [x1, y1] = pts[i];
+            const [x2, y2] = pts[i + 1];
+            const dist = Math.hypot(x2 - x1, y2 - y1);
+            const steps = Math.max(4, Math.floor(dist / 3.2));
+            for (let s = 0; s <= steps; s++) {
+              const u = s / steps;
+              sleighPoints.push({
+                lx: x1 + (x2 - x1) * u + (Math.random() - 0.5) * 2.5,
+                ly: y1 + (y2 - y1) * u + (Math.random() - 0.5) * 2.5,
+                size: 2.8 + Math.random() * 3.4,
+                burstVx: (Math.random() - 0.15) * 210,
+                burstVy: (Math.random() - 0.5) * 180,
+                phase: Math.random() * Math.PI * 2,
+                sprite: Math.random() < 0.72 ? SPRITES.sleigh : SPRITES.white,
+              });
+            }
+          }
+        });
+      }
+      buildSleighOutline();
+
+      // ============================================================
+      // 7. 3D Floating Photo Cards (Default Festive Cards + Custom Upload)
+      // ============================================================
+      const photoCards = [];
+
+      function createDefaultPhotoCanvas(index) {
+        const themes = [
+          { bg1: '#1a2f6b', bg2: '#5f3b8c', accent: '#ffd59a', title: 'Merry Christmas', sub: '2026 · Winter Magic', icon: '❄️' },
+          { bg1: '#4a1b3d', bg2: '#b34662', accent: '#ffe6b8', title: 'Warm Wishes', sub: '星光与雪夜', icon: '🎄' },
+          { bg1: '#112a4a', bg2: '#2d6ea3', accent: '#bfe6ff', title: 'Starry Night', sub: '浪漫平安夜', icon: '✨' },
+          { bg1: '#2f1e54', bg2: '#7a4999', accent: '#f7d6ff', title: 'Sweet Memory', sub: '此刻即永恒', icon: '🎁' },
+          { bg1: '#1a3a4a', bg2: '#3f8496', accent: '#fff0c2', title: 'Snowfall', sub: '初雪与约定', icon: '⛄' },
+          { bg1: '#522238', bg2: '#a84b58', accent: '#ffd8a8', title: 'Joy & Peace', sub: '圣诞快乐', icon: '🔔' },
+          { bg1: '#162447', bg2: '#385999', accent: '#d6ecff', title: 'Polar Glow', sub: '极光与愿望', icon: '🌟' },
+          { bg1: '#3b2454', bg2: '#804c8a', accent: '#ffe0cc', title: 'Together', sub: '岁岁年年', icon: '💫' },
+        ];
+        const t = themes[index % themes.length];
+        const c = document.createElement('canvas');
+        c.width = 240;
+        c.height = 300;
+        const g = c.getContext('2d');
+
+        // Gradient sky
+        const grad = g.createLinearGradient(0, 0, 240, 300);
+        grad.addColorStop(0, t.bg1);
+        grad.addColorStop(1, t.bg2);
+        g.fillStyle = grad;
+        g.fillRect(0, 0, 240, 300);
+
+        // Soft bokeh circles
+        for (let i = 0; i < 18; i++) {
+          const bx = Math.random() * 240;
+          const by = Math.random() * 260;
+          const br = 8 + Math.random() * 26;
+          const bg = g.createRadialGradient(bx, by, 0, bx, by, br);
+          bg.addColorStop(0, 'rgba(255,255,255,0.22)');
+          bg.addColorStop(1, 'rgba(255,255,255,0)');
+          g.fillStyle = bg;
+          g.beginPath();
+          g.arc(bx, by, br, 0, Math.PI * 2);
+          g.fill();
+        }
+
+        // Center emblem
+        g.font = '64px serif';
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillText(t.icon, 120, 124);
+
+        // Title & caption
+        g.fillStyle = t.accent;
+        g.font = 'italic 26px "Great Vibes", Georgia, serif';
+        g.fillText(t.title, 120, 206);
+
+        g.fillStyle = 'rgba(255,255,255,0.82)';
+        g.font = '13px "PingFang SC", "Microsoft YaHei", sans-serif';
+        g.fillText(t.sub, 120, 238);
+
+        return c;
+      }
+
+      function rebuildPhotoCards(images) {
+        photoCards.length = 0;
+        const count = images.length;
+        for (let i = 0; i < count; i++) {
+          const angle = (i / count) * Math.PI * 2;
+          const ringLayer = i % 2 === 0 ? 1 : 0.78;
+          const radius = (155 + (i % 3) * 28) * ringLayer;
+          const yOffset = ((i % 3) - 1) * 62 - 42;
+          const tilt = ((i % 2 === 0 ? 1 : -1) * (0.04 + (i % 3) * 0.03));
+
+          photoCards.push({
+            img: images[i],
+            // Origin inside tree before explosion
+            startX: Math.cos(angle) * 24,
+            startY: TREE_BASE_Y - 140 - (i / count) * 160,
+            startZ: Math.sin(angle) * 24,
+            // Target 3D carousel position
+            targetX: Math.cos(angle) * radius,
+            targetY: yOffset,
+            targetZ: Math.sin(angle) * radius,
+            width: 108,
+            height: 136,
+            tilt,
+            floatPhase: Math.random() * Math.PI * 2,
+          });
+        }
+      }
+
+      // Initialize with 8 built-in festive photo cards
+      rebuildPhotoCards(Array.from({ length: 8 }, (_, i) => createDefaultPhotoCanvas(i)));
+
+      photoInput.addEventListener('change', (e) => {
+        const files = Array.from(e.target.files || []);
+        if (!files.length) return;
+        const loaded = [];
+        let remaining = files.length;
+
+        files.forEach((file) => {
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            const img = new Image();
+            img.onload = () => {
+              loaded.push(img);
+              remaining--;
+              if (remaining === 0) {
+                rebuildPhotoCards(loaded);
+                setMode('photos');
+                showToast(`已导入 ${loaded.length} 张照片，已切换至照片墙`);
+              }
+            };
+            img.src = ev.target.result;
+          };
+          reader.readAsDataURL(file);
+        });
+        photoInput.value = '';
+      });
+
+      // ============================================================
+      // 8. Mode & Interaction Controls
+      // ============================================================
+      let renderedCardRects = []; // For click-to-grab hit testing
+
+      function triggerTreeTransformation() {
+        if (state.phase === 'sleigh_enter' || state.phase === 'sleigh_wait') {
+          state.phase = 'sleigh_shatter';
+          state.sleighShatterP = 0;
+          modeText.textContent = '圣诞树凝聚中...';
+          showToast('✨ 第一轮手势已触发，雪橇化作星尘凝聚圣诞树！');
+          return true;
+        }
+        return false;
+      }
+
+      function getFrontmostPhotoIndex() {
+        if (!photoCards.length) return -1;
+        let bestIdx = 0;
+        let bestZ = Infinity;
+        for (let i = 0; i < photoCards.length; i++) {
+          const c = photoCards[i];
+          const proj = project(c.targetX, c.targetY, c.targetZ);
+          if (proj && proj.z < bestZ) {
+            bestZ = proj.z;
+            bestIdx = i;
+          }
+        }
+        return bestIdx;
+      }
+
+      function grabPhoto(index) {
+        if (state.mode !== 'photos' || !photoCards.length) return;
+        const target = index >= 0 ? index : getFrontmostPhotoIndex();
+        if (target >= 0) {
+          state.grabbedIndex = target;
+          state.grabOffsetX = 0;
+          modeText.textContent = '照片抓取放大中';
+        }
+      }
+
+      function releasePhoto() {
+        if (state.grabbedIndex !== -1) {
+          state.grabbedIndex = -1;
+          state.grabOffsetX = 0;
+          if (state.mode === 'photos') modeText.textContent = '3D 照片墙模式';
+        }
+      }
+
+      function switchGrabbedPhoto(dir) {
+        if (state.grabbedIndex === -1 || !photoCards.length) return;
+        const n = photoCards.length;
+        state.grabbedIndex = (state.grabbedIndex + dir + n) % n;
+        // Slide in from opposite side so it visually moves in the swipe direction
+        state.grabOffsetX = -dir * 160;
+      }
+
+      function setMode(nextMode) {
+        if (state.phase === 'sleigh_enter' || state.phase === 'sleigh_wait') {
+          triggerTreeTransformation();
+          return;
+        }
+        if (state.phase !== 'ready') {
+          state.phase = 'ready';
+          state.growProgress = 1;
+        }
+        state.mode = nextMode;
+        const isPhoto = nextMode === 'photos';
+        if (!isPhoto) releasePhoto();
+        btnTree.classList.toggle('active', !isPhoto);
+        btnPhotos.classList.toggle('active', isPhoto);
+        modeText.textContent = isPhoto ? '3D 照片墙模式' : '圣诞树模式';
+      }
+
+      function replayIntro() {
+        state.mode = 'tree';
+        state.photoMix = 0;
+        state.grabbedIndex = -1;
+        state.grabMix = 0;
+        state.grabOffsetX = 0;
+        state.phase = 'sleigh_enter';
+        state.sleighEnterP = 0;
+        state.sleighShatterP = 0;
+        state.growProgress = 0;
+        btnTree.classList.add('active');
+        btnPhotos.classList.remove('active');
+        modeText.textContent = '雪橇进场中...';
+      }
+
+      btnReplay.addEventListener('click', replayIntro);
+      btnTree.addEventListener('click', () => setMode('tree'));
+      btnPhotos.addEventListener('click', () => setMode('photos'));
+      btnUpload.addEventListener('click', () => photoInput.click());
+      btnFullscreen.addEventListener('click', () => {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen?.();
+        } else {
+          document.exitFullscreen?.();
+        }
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space') {
+          e.preventDefault();
+          if (!triggerTreeTransformation()) {
+            setMode(state.mode === 'tree' ? 'photos' : 'tree');
+          }
+        } else if (e.key === '1') {
+          setMode('tree');
+        } else if (e.key === '2') {
+          setMode('photos');
+        } else if (e.key === 'r' || e.key === 'R') {
+          replayIntro();
+        } else if (e.key === 'Escape') {
+          releasePhoto();
+        } else if (e.key === 'ArrowRight') {
+          if (state.grabbedIndex !== -1) switchGrabbedPhoto(1);
+          else state.swipeVelocity += 0.085;
+        } else if (e.key === 'ArrowLeft') {
+          if (state.grabbedIndex !== -1) switchGrabbedPhoto(-1);
+          else state.swipeVelocity -= 0.085;
+        }
+      });
+
+      // Pointer drag rotation + click-to-grab photo card
+      canvas.addEventListener('pointerdown', (e) => {
+        state.dragging = true;
+        state.dragMoved = false;
+        state.lastMouseX = e.clientX;
+        state.lastMouseY = e.clientY;
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (!state.dragging) return;
+        const dx = e.clientX - state.lastMouseX;
+        const dy = e.clientY - state.lastMouseY;
+        if (Math.abs(dx) > 3 || Math.abs(dy) > 3) state.dragMoved = true;
+        state.lastMouseX = e.clientX;
+        state.lastMouseY = e.clientY;
+        if (state.grabbedIndex !== -1) {
+          state.grabOffsetX += dx * 0.9;
+        } else {
+          state.targetRotY += dx * 0.008;
+          state.targetRotX = Math.max(-0.28, Math.min(0.62, state.targetRotX + dy * 0.005));
+        }
+      });
+      window.addEventListener('pointerup', (e) => {
+        if (!state.dragging) return;
+        state.dragging = false;
+        if (state.grabbedIndex !== -1 && Math.abs(state.grabOffsetX) > 120) {
+          switchGrabbedPhoto(state.grabOffsetX > 0 ? 1 : -1);
+          return;
+        }
+        if (!state.dragMoved) {
+          // Click during sleigh wait triggers tree transformation
+          if (triggerTreeTransformation()) return;
+          // Click in photo mode grabs/releases clicked card
+          if (state.mode === 'photos') {
+            if (state.grabbedIndex !== -1) {
+              releasePhoto();
+            } else {
+              const mx = e.clientX;
+              const my = e.clientY;
+              for (let i = renderedCardRects.length - 1; i >= 0; i--) {
+                const r = renderedCardRects[i];
+                if (mx >= r.x - r.w / 2 && mx <= r.x + r.w / 2 && my >= r.y - r.h / 2 && my <= r.y + r.h / 2) {
+                  grabPhoto(r.index);
+                  break;
+                }
+              }
+            }
+          }
+        }
+      });
+
+      // ============================================================
+      // 9. Optional Real-Time Webcam Hand Gesture Recognition (MediaPipe Hands)
+      // ============================================================
+      let cameraActive = false;
+      let mpStream = null;
+      let mpHands = null;
+      let gestureLoopId = null;
+      let stableGesture = null;
+      let stableCount = 0;
+      let prevHandX = null;
+
+      function loadScript(src) {
+        return new Promise((resolve, reject) => {
+          if (document.querySelector(`script[src="${src}"]`)) return resolve();
+          const s = document.createElement('script');
+          s.src = src;
+          s.crossOrigin = 'anonymous';
+          s.onload = resolve;
+          s.onerror = reject;
+          document.head.appendChild(s);
+        });
+      }
+
+      function classifyHand(lm) {
+        // Pinch check: thumb tip (4) close to index tip (8)
+        const pinchDist = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y);
+        const handScale = Math.hypot(lm[0].x - lm[9].x, lm[0].y - lm[9].y) || 0.2;
+        if (pinchDist < handScale * 0.34) return 'pinch';
+
+        const wrist = lm[0];
+        const tips = [8, 12, 16, 20];
+        const pips = [6, 10, 14, 18];
+        let extended = 0;
+
+        for (let i = 0; i < 4; i++) {
+          const tipDist = Math.hypot(lm[tips[i]].x - wrist.x, lm[tips[i]].y - wrist.y);
+          const pipDist = Math.hypot(lm[pips[i]].x - wrist.x, lm[pips[i]].y - wrist.y);
+          if (tipDist > pipDist * 1.14) extended++;
+        }
+
+        const thumbTipDist = Math.hypot(lm[4].x - lm[17].x, lm[4].y - lm[17].y);
+        const thumbBaseDist = Math.hypot(lm[2].x - lm[17].x, lm[2].y - lm[17].y);
+        if (thumbTipDist > thumbBaseDist * 1.15) extended++;
+
+        if (extended >= 4) return 'open';
+        if (extended <= 1) return 'fist';
+        return 'neutral';
+      }
+
+      async function toggleCamera() {
+        if (cameraActive) {
+          cameraActive = false;
+          cancelAnimationFrame(gestureLoopId);
+          mpStream?.getTracks().forEach((t) => t.stop());
+          mpStream = null;
+          camPreviewWrap.classList.remove('visible');
+          btnCamera.classList.remove('active');
+          btnCamera.textContent = '📷 开启手势';
+          gestureDot.classList.remove('active');
+          gestureText.textContent = '手势未开启';
+          prevHandX = null;
+          showToast('已关闭摄像头手势识别');
+          return;
+        }
+
+        try {
+          gestureText.textContent = '正在加载手势模型...';
+          showToast('正在请求摄像头并加载手势模型...');
+
+          mpStream = await navigator.mediaDevices.getUserMedia({
+            video: { width: 320, height: 240, facingMode: 'user' },
+          });
+          camVideo.srcObject = mpStream;
+          await camVideo.play();
+
+          await loadScript('https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js');
+
+          mpHands = new window.Hands({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`,
+          });
+          mpHands.setOptions({
+            maxNumHands: 1,
+            modelComplexity: 0,
+            minDetectionConfidence: 0.65,
+            minTrackingConfidence: 0.6,
+          });
+
+          mpHands.onResults((results) => {
+            camCtx.clearRect(0, 0, camCanvas.width, camCanvas.height);
+            camCtx.drawImage(results.image, 0, 0, camCanvas.width, camCanvas.height);
+
+            const hands = results.multiHandLandmarks;
+            if (hands && hands.length > 0) {
+              const lm = hands[0];
+              camCtx.fillStyle = '#7ad4ff';
+              for (const p of lm) {
+                camCtx.beginPath();
+                camCtx.arc(p.x * camCanvas.width, p.y * camCanvas.height, 3, 0, Math.PI * 2);
+                camCtx.fill();
+              }
+
+              // Mirrored screen X (0 = left, 1 = right as user sees themselves)
+              const screenX = 1 - lm[9].x;
+              const vx = prevHandX !== null ? (screenX - prevHandX) : 0;
+              prevHandX = screenX;
+
+              const g = classifyHand(lm);
+              if (g === stableGesture) {
+                stableCount++;
+              } else {
+                stableGesture = g;
+                stableCount = 1;
+              }
+
+              // 1) Waiting for FIRST gesture after sleigh arrives!
+              if (state.phase === 'sleigh_wait') {
+                camLabel.textContent = '✨ 检测到第一轮手势，召唤圣诞树！';
+                if (stableCount >= 3 || Math.abs(vx) > 0.035) {
+                  triggerTreeTransformation();
+                }
+                return;
+              }
+
+              // 2) Directional hand wave: photos move in the direction the hand waves
+              if (Math.abs(vx) > 0.014) {
+                if (state.grabbedIndex !== -1) {
+                  state.grabOffsetX += vx * 520;
+                  const nowMs = performance.now();
+                  if (Math.abs(vx) > 0.055 && nowMs - state.lastSwipeSwitchTime > 600) {
+                    state.lastSwipeSwitchTime = nowMs;
+                    switchGrabbedPhoto(vx > 0 ? 1 : -1);
+                  }
+                } else {
+                  // Hand moves right (vx > 0) -> carousel moves right!
+                  state.swipeVelocity += vx * 1.15;
+                }
+              }
+
+              // 3) Pinch to grab & enlarge a photo in photo wall mode
+              if (g === 'pinch') {
+                camLabel.textContent = '🤏 捏合抓取 · 放大照片';
+                if (stableCount >= 3 && state.mode === 'photos' && state.grabbedIndex === -1) {
+                  grabPhoto(-1);
+                }
+              } else if (g === 'open') {
+                camLabel.textContent = '🖐️ 张开五指 · 照片墙';
+                if (stableCount >= 4) {
+                  if (state.grabbedIndex !== -1) releasePhoto();
+                  if (state.mode !== 'photos') setMode('photos');
+                }
+              } else if (g === 'fist') {
+                camLabel.textContent = '✊ 握拳 · 圣诞树';
+                if (stableCount >= 4) {
+                  if (state.grabbedIndex !== -1) releasePhoto();
+                  if (state.mode !== 'tree') setMode('tree');
+                }
+              } else {
+                camLabel.textContent = '👋 左右挥手移动照片';
+              }
+            } else {
+              prevHandX = null;
+              camLabel.textContent = '请将手置于镜头前';
+            }
+          });
+
+          cameraActive = true;
+          camPreviewWrap.classList.add('visible');
+          btnCamera.classList.add('active');
+          btnCamera.textContent = '📷 关闭手势';
+          gestureDot.classList.add('active');
+          gestureText.textContent = '手势追踪中';
+          showToast('手势追踪已开启：先做手势唤醒圣诞树，捏合抓照片，挥手移照片');
+
+          const pump = async () => {
+            if (!cameraActive) return;
+            if (camVideo.readyState >= 2) {
+              try {
+                await mpHands.send({ image: camVideo });
+              } catch (_) {}
+            }
+            gestureLoopId = requestAnimationFrame(pump);
+          };
+          pump();
+        } catch (err) {
+          console.error(err);
+          gestureText.textContent = '手势启动失败';
+          showToast('摄像头或手势模型加载失败，可使用鼠标点击/空格键体验');
+          mpStream?.getTracks().forEach((t) => t.stop());
+          mpStream = null;
+        }
+      }
+
+      btnCamera.addEventListener('click', toggleCamera);
+
+      // ============================================================
+      // 10. Rendering Helpers
+      // ============================================================
+      function drawBackground(t) {
+        // Deep midnight navy radial gradient matching the Douyin video
+        const bgGrad = ctx.createRadialGradient(
+          W * 0.5, H * 0.48, 20,
+          W * 0.5, H * 0.48, Math.max(W, H) * 0.72
+        );
+        bgGrad.addColorStop(0, '#0f2356');
+        bgGrad.addColorStop(0.38, '#081433');
+        bgGrad.addColorStop(0.75, '#030818');
+        bgGrad.addColorStop(1, '#01030a');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, W, H);
+
+        // Twinkling ambient stars & gentle falling snow dust
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (const s of bgStars) {
+          s.y += s.vy;
+          s.x += s.vx;
+          if (s.y > 1.02) { s.y = -0.02; s.x = Math.random(); }
+          if (s.x < -0.02) s.x = 1.02;
+          if (s.x > 1.02) s.x = -0.02;
+
+          const twinkle = 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(t * s.speed + s.phase));
+          const px = s.x * W;
+          const py = s.y * H;
+          const d = s.r * 5.2;
+          ctx.globalAlpha = twinkle * 0.55;
+          ctx.drawImage(s.warm ? SPRITES.gold : SPRITES.iceBlue, px - d / 2, py - d / 2, d, d);
+        }
+        ctx.restore();
+      }
+
+      function drawSleighIntro(t) {
+        const ease = 1 - Math.pow(1 - Math.min(1, state.sleighEnterP), 2.2);
+        const hoverBob = state.phase === 'sleigh_wait' ? Math.sin(t * 2.4) * 10 : Math.sin(ease * Math.PI * 2) * 12;
+        const cx = W * (0.14 + ease * 0.36);
+        const cy = H * (0.62 - ease * 0.16) + hoverBob;
+        const shatter = state.phase === 'sleigh_shatter' ? state.sleighShatterP : 0;
+        const scale = Math.min(W, H) / 760;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (const pt of sleighPoints) {
+          const sx = cx + pt.lx * scale + shatter * shatter * pt.burstVx;
+          const sy = cy + pt.ly * scale + shatter * shatter * pt.burstVy;
+          const alpha = (1 - shatter) * (0.68 + 0.32 * Math.sin(t * 6.5 + pt.phase));
+          if (alpha <= 0.01) continue;
+          const d = pt.size * (1.8 + shatter * 0.8) * scale;
+          ctx.globalAlpha = alpha;
+          ctx.drawImage(pt.sprite, sx - d / 2, sy - d / 2, d, d);
+        }
+        ctx.restore();
+
+        // Waiting prompt beneath hovering sleigh
+        if (state.phase === 'sleigh_wait') {
+          const pulse = 0.6 + 0.4 * Math.sin(t * 3.2);
+          ctx.save();
+          ctx.globalAlpha = pulse;
+          ctx.font = '15px "PingFang SC", "Microsoft YaHei", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.shadowColor = 'rgba(120, 190, 255, 0.85)';
+          ctx.shadowBlur = 12;
+          ctx.fillStyle = '#e8f4ff';
+          ctx.fillText('✨ 做出第一轮手势（握拳 / 张手 / 挥手）或点击屏幕，召唤 3D 圣诞树', W * 0.5, cy + 108 * scale);
+          ctx.restore();
+        }
+      }
+
+      function drawSpiralRibbons(growP, photoMix) {
+        if (growP <= 0.01) return;
+        const segments = 240;
+        const maxSeg = Math.floor(segments * growP);
+        const ribbonFade = 1 - photoMix * 0.72;
+
+        // Build projected points along the continuous helical ribbon
+        const pts = [];
+        for (let i = 0; i <= maxSeg; i++) {
+          const u = i / segments; // 0 at base, 1 at apex
+          // When in photo mode, keep only the lowest ~28% base rings glowing strongly
+          if (photoMix > 0.05 && u > 0.32) {
+            const fadeOut = Math.max(0, 1 - photoMix * 1.45);
+            if (fadeOut <= 0.02) break;
+          }
+          const angle = u * Math.PI * 2 * SPIRAL_TURNS - state.time * 0.65;
+          const r = (1 - u) * (TREE_MAX_RADIUS + 14) + 3;
+          const y = TREE_BASE_Y - u * TREE_HEIGHT;
+          const proj = project(Math.cos(angle) * r, y, Math.sin(angle) * r);
+          if (proj) pts.push({ ...proj, u });
+        }
+
+        if (pts.length < 2) return;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        // Pass 1: Wide electric ice-blue outer bloom
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+        ctx.strokeStyle = `rgba(88, 166, 255, ${0.28 * ribbonFade})`;
+        ctx.lineWidth = 10;
+        ctx.stroke();
+
+        // Pass 2: Crisp periwinkle-cyan mid glow
+        ctx.strokeStyle = `rgba(148, 208, 255, ${0.62 * ribbonFade})`;
+        ctx.lineWidth = 3.8;
+        ctx.stroke();
+
+        // Pass 3: Razor-sharp bright white core
+        ctx.strokeStyle = `rgba(242, 250, 255, ${0.9 * ribbonFade})`;
+        ctx.lineWidth = 1.45;
+        ctx.stroke();
+
+        // Sparkle motes riding along the spiral
+        for (const sp of spiralSparkles) {
+          if (sp.t > growP) continue;
+          const localFade = sp.t < 0.25 ? 1 : (1 - photoMix * 0.92);
+          if (localFade <= 0.03) continue;
+          const angle = sp.t * Math.PI * 2 * SPIRAL_TURNS - state.time * 0.65;
+          const r = (1 - sp.t) * (TREE_MAX_RADIUS + 14) + 3 + sp.offsetR;
+          const y = TREE_BASE_Y - sp.t * TREE_HEIGHT + sp.offsetY;
+          const proj = project(Math.cos(angle) * r, y, Math.sin(angle) * r);
+          if (!proj) continue;
+          const twinkle = 0.45 + 0.55 * Math.sin(state.time * sp.speed + sp.phase);
+          const d = sp.size * proj.scale * 2.1;
+          ctx.globalAlpha = twinkle * localFade * 0.8;
+          ctx.drawImage(sp.sprite, proj.x - d / 2, proj.y - d / 2, d, d);
+        }
+        ctx.restore();
+      }
+
+      function drawApexStar(growP, photoMix, t) {
+        const starVis = Math.max(0, (growP - 0.88) / 0.12) * (1 - photoMix);
+        if (starVis <= 0.01) return;
+
+        const p = project(0, TREE_TOP_Y - 12, 0);
+        if (!p) return;
+
+        const pulse = 0.88 + 0.12 * Math.sin(t * 4.2);
+        const s = p.scale * starVis * pulse;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.translate(p.x, p.y);
+
+        // Soft outer halo
+        const haloR = 54 * s;
+        const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, haloR);
+        halo.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+        halo.addColorStop(0.2, 'rgba(185, 224, 255, 0.72)');
+        halo.addColorStop(0.55, 'rgba(92, 162, 255, 0.22)');
+        halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(0, 0, haloR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Crisp 4-point cross-flare diffraction spikes (+)
+        function drawSpike(length, width, angle, alpha) {
+          ctx.save();
+          ctx.rotate(angle);
+          const grad = ctx.createLinearGradient(-length, 0, length, 0);
+          grad.addColorStop(0, 'rgba(140, 200, 255, 0)');
+          grad.addColorStop(0.35, `rgba(195, 232, 255, ${alpha * 0.65})`);
+          grad.addColorStop(0.5, `rgba(255, 255, 255, ${alpha})`);
+          grad.addColorStop(0.65, `rgba(195, 232, 255, ${alpha * 0.65})`);
+          grad.addColorStop(1, 'rgba(140, 200, 255, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, length, width, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        drawSpike(44 * s, 2.2 * s, 0, 0.95);
+        drawSpike(48 * s, 2.2 * s, Math.PI / 2, 0.95);
+        drawSpike(22 * s, 1.4 * s, Math.PI / 4, 0.55);
+        drawSpike(22 * s, 1.4 * s, -Math.PI / 4, 0.55);
+
+        ctx.restore();
+      }
+
+      function drawGiftBox(growP) {
+        if (growP <= 0.08) return;
+        const vis = Math.min(1, growP * 2.2);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (const p of giftBoxParticles) {
+          const proj = project(p.x, p.y, p.z);
+          if (!proj) continue;
+          const d = p.size * proj.scale * 2.1;
+          ctx.globalAlpha = p.alpha * vis;
+          ctx.drawImage(p.sprite, proj.x - d / 2, proj.y - d / 2, d, d);
+        }
+        ctx.restore();
+      }
+
+      function drawSingleCard(card, cx, cy, w, h, tilt, alpha, glowBlur) {
+        const pad = Math.max(4, w * 0.055);
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(tilt);
+        ctx.globalAlpha = alpha;
+
+        ctx.shadowColor = 'rgba(130, 195, 255, 0.62)';
+        ctx.shadowBlur = glowBlur;
+
+        ctx.fillStyle = 'rgba(245, 250, 255, 0.96)';
+        ctx.fillRect(-w / 2 - pad, -h / 2 - pad, w + pad * 2, h + pad * 2.4);
+
+        ctx.shadowBlur = 0;
+
+        const img = card.img;
+        const iw = img.width || 240;
+        const ih = img.height || 300;
+        const targetRatio = w / h;
+        const imgRatio = iw / ih;
+        let sx = 0, sy = 0, sw = iw, sh = ih;
+        if (imgRatio > targetRatio) {
+          sw = ih * targetRatio;
+          sx = (iw - sw) / 2;
+        } else {
+          sh = iw / targetRatio;
+          sy = (ih - sh) / 2;
+        }
+        ctx.drawImage(img, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
+        ctx.restore();
+      }
+
+      function drawPhotoCards(photoMix, t) {
+        renderedCardRects = [];
+        if (photoMix <= 0.01) return;
+
+        const ease = 1 - Math.pow(1 - photoMix, 3);
+        const projectedCards = [];
+
+        for (let i = 0; i < photoCards.length; i++) {
+          const c = photoCards[i];
+          const x = c.startX + (c.targetX - c.startX) * ease;
+          const y = c.startY + (c.targetY - c.startY) * ease + Math.sin(t * 1.8 + c.floatPhase) * 6 * ease;
+          const z = c.startZ + (c.targetZ - c.startZ) * ease;
+          const proj = project(x, y, z);
+          if (proj) {
+            projectedCards.push({ index: i, card: c, proj });
+          }
+        }
+
+        projectedCards.sort((a, b) => b.proj.z - a.proj.z);
+
+        let grabbedItem = null;
+        for (const item of projectedCards) {
+          if (item.index === state.grabbedIndex) {
+            grabbedItem = item;
+            continue;
+          }
+          const { card, proj, index } = item;
+          const w = card.width * proj.scale * (0.25 + 0.75 * ease);
+          const h = card.height * proj.scale * (0.25 + 0.75 * ease);
+          const dimFactor = 1 - state.grabMix * 0.62;
+          drawSingleCard(
+            card, proj.x, proj.y, w, h,
+            card.tilt * ease,
+            Math.min(1, photoMix * 1.35) * dimFactor,
+            18 * proj.scale
+          );
+          renderedCardRects.push({ index, x: proj.x, y: proj.y, w, h });
+        }
+
+        // Draw grabbed & zoomed photo card on top at center
+        if (grabbedItem) {
+          const { card, proj, index } = grabbedItem;
+          const g = 1 - Math.pow(1 - state.grabMix, 3);
+          const baseW = card.width * proj.scale * (0.25 + 0.75 * ease);
+          const baseH = card.height * proj.scale * (0.25 + 0.75 * ease);
+          const zoomH = Math.min(H * 0.56, 360);
+          const zoomW = zoomH * (card.width / card.height);
+
+          const cx = proj.x + (W * 0.5 + state.grabOffsetX - proj.x) * g;
+          const cy = proj.y + (H * 0.45 - proj.y) * g;
+          const w = baseW + (zoomW - baseW) * g;
+          const h = baseH + (zoomH - baseH) * g;
+          const tilt = card.tilt * ease * (1 - g);
+
+          drawSingleCard(card, cx, cy, w, h, tilt, 1, 32);
+          renderedCardRects.push({ index, x: cx, y: cy, w, h });
+        }
+      }
+
+      function drawMerryChristmasText(growP) {
+        if (growP <= 0.25) return;
+        const alpha = Math.min(1, (growP - 0.25) / 0.45);
+        const baseProj = project(0, TREE_BASE_Y + 72, 0);
+        const yPos = baseProj ? Math.min(H - 96, baseProj.y) : H * 0.77;
+        const fontSize = Math.max(24, Math.min(40, Math.min(W, H) * 0.048));
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.font = `italic ${fontSize}px "Great Vibes", "Brush Script MT", "Segoe Script", cursive`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.shadowColor = 'rgba(120, 188, 255, 0.85)';
+        ctx.shadowBlur = 16;
+        ctx.fillStyle = '#f2f7ff';
+        ctx.fillText('Merry Christmas', W * 0.5, yPos);
+        ctx.restore();
+      }
+
+      // ============================================================
+      // 11. Main Animation Loop
+      // ============================================================
+      let lastTime = performance.now();
+      let fpsFrames = 0;
+      let fpsTimer = lastTime;
+
+      function tick(now) {
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        state.time += dt;
+
+        // FPS counter
+        fpsFrames++;
+        if (now - fpsTimer >= 500) {
+          const fps = Math.round((fpsFrames * 1000) / (now - fpsTimer));
+          fpsBadge.textContent = `${fps} FPS`;
+          fpsFrames = 0;
+          fpsTimer = now;
+        }
+
+        // Phase progression: sleigh enters -> WAITS for 1st gesture -> shatters -> tree grows -> ready
+        if (state.phase === 'sleigh_enter') {
+          state.sleighEnterP += dt * 0.45;
+          if (state.sleighEnterP >= 1) {
+            state.sleighEnterP = 1;
+            state.phase = 'sleigh_wait';
+            modeText.textContent = '等待第一轮手势...';
+          }
+        } else if (state.phase === 'sleigh_shatter') {
+          state.sleighShatterP += dt * 1.15;
+          state.growProgress = Math.min(1, state.growProgress + dt * 0.42);
+          if (state.sleighShatterP >= 1) {
+            state.sleighShatterP = 1;
+            state.phase = 'growing';
+          }
+        } else if (state.phase === 'growing') {
+          state.growProgress += dt * 0.52;
+          if (state.growProgress >= 1) {
+            state.growProgress = 1;
+            state.phase = 'ready';
+            modeText.textContent = state.mode === 'photos' ? '3D 照片墙模式' : '圣诞树模式';
+          }
+        }
+
+        // Smooth transition between tree and photo gallery, plus grabbed photo zoom
+        const targetMix = state.mode === 'photos' ? 1 : 0;
+        state.photoMix += (targetMix - state.photoMix) * Math.min(1, dt * 4.5);
+
+        const targetGrab = state.grabbedIndex !== -1 ? 1 : 0;
+        state.grabMix += (targetGrab - state.grabMix) * Math.min(1, dt * 6.5);
+        if (!state.dragging) {
+          state.grabOffsetX *= Math.pow(0.08, dt);
+        }
+
+        // Smooth camera rotation + directional swipe momentum
+        if (!state.dragging && state.grabbedIndex === -1) {
+          state.targetRotY += state.autoRotateSpeed + state.swipeVelocity;
+        }
+        state.swipeVelocity *= Math.pow(0.06, dt);
+        state.rotY += (state.targetRotY - state.rotY) * Math.min(1, dt * 7);
+        state.rotX += (state.targetRotX - state.rotX) * Math.min(1, dt * 7);
+
+        // 1. Background + stars
+        drawBackground(state.time);
+
+        // 2. Santa sleigh intro / hover / shatter
+        if (state.phase === 'sleigh_enter' || state.phase === 'sleigh_wait' || state.phase === 'sleigh_shatter') {
+          drawSleighIntro(state.time);
+        }
+
+        const growP = state.growProgress;
+        const pm = state.photoMix;
+        const pmEase = 1 - Math.pow(1 - pm, 3);
+
+        // 3. Base reflective halo & dust pool
+        if (growP > 0.02) {
+          const baseCenter = project(0, TREE_BASE_Y + 8, 0);
+          if (baseCenter) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            const rx = TREE_MAX_RADIUS * baseCenter.scale * 1.32;
+            const ry = rx * 0.28;
+            ctx.translate(baseCenter.x, baseCenter.y);
+            ctx.scale(1, ry / Math.max(1, rx));
+            const pool = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+            pool.addColorStop(0, `rgba(120, 185, 255, ${0.22 * growP})`);
+            pool.addColorStop(0.55, `rgba(70, 130, 240, ${0.12 * growP})`);
+            pool.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = pool;
+            ctx.beginPath();
+            ctx.arc(0, 0, rx, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          for (const d of baseDust) {
+            const proj = project(d.x, d.y, d.z);
+            if (!proj) continue;
+            const twinkle = 0.5 + 0.5 * Math.sin(state.time * d.speed + d.phase);
+            const sz = d.size * proj.scale * 2.1;
+            ctx.globalAlpha = d.alpha * twinkle * Math.min(1, growP * 2);
+            ctx.drawImage(d.sprite, proj.x - sz / 2, proj.y - sz / 2, sz, sz);
+          }
+          ctx.restore();
+        }
+
+        // 4. 3D Particle Christmas Tree
+        if (growP > 0.01) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          for (const p of treeParticles) {
+            if (p.h > growP) continue;
+            // Smooth swirl-in at the growing frontier
+            const localGrow = Math.min(1, (growP - p.h) * 8);
+            const swirl = (1 - localGrow) * 1.4;
+            const cosS = Math.cos(swirl);
+            const sinS = Math.sin(swirl);
+
+            let x = p.baseX * cosS - p.baseZ * sinS;
+            let z = p.baseX * sinS + p.baseZ * cosS;
+            let y = p.baseY + (1 - localGrow) * 26;
+
+            // Scatter upper particles into ambient stardust during photo explosion
+            let alphaScale = 1;
+            if (!p.keepInPhotoMode && pm > 0.001) {
+              x += (p.exX - x) * pmEase;
+              y += (p.exY - y) * pmEase;
+              z += (p.exZ - z) * pmEase;
+              alphaScale = 1 - pm * 0.65;
+            }
+
+            const proj = project(x, y, z);
+            if (!proj) continue;
+
+            const twinkle = 0.55 + 0.45 * Math.sin(state.time * p.twinkleSpeed + p.twinklePhase);
+            const sz = p.size * proj.scale * (1.85 + (1 - localGrow) * 0.8);
+            ctx.globalAlpha = p.alpha * twinkle * localGrow * alphaScale;
+            ctx.drawImage(p.sprite, proj.x - sz / 2, proj.y - sz / 2, sz, sz);
+          }
+          ctx.restore();
+        }
+
+        // 5. Continuous Glowing Ice-Blue Spiral Ribbon
+        drawSpiralRibbons(growP, pm);
+
+        // 6. Glowing 3D Gift Box
+        drawGiftBox(growP);
+
+        // 7. Radiant 4-Point Cross-Flare Star at Apex
+        drawApexStar(growP, pm, state.time);
+
+        // 8. 3D Floating Photo Cards (Photo Explosion Mode)
+        drawPhotoCards(pm, state.time);
+
+        // 9. "Merry Christmas" Cursive Signature
+        drawMerryChristmasText(growP);
+
+        requestAnimationFrame(tick);
+      }
+
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>
