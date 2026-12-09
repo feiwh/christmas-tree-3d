@@ -235,17 +235,25 @@
 </head>
 <body>
   <canvas id="scene"></canvas>
-  <video id="camVideo" playsinline style="display:none;"></video>
+  <video id="camVideo" playsinline webkit-playsinline muted autoplay style="position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;"></video>
   <input type="file" id="photoInput" accept="image/*" multiple style="display:none;" />
   <audio id="bgmAudio" loop preload="auto" autoplay src="%E4%B8%80%E4%B8%9D%E4%B8%8D%E6%8C%82.mp3"></audio>
+  <div id="camFallbackHint" style="position:fixed;bottom:18px;left:50%;transform:translateX(-50%);font-size:12px;color:rgba(200,224,255,0.65);letter-spacing:0.3px;pointer-events:none;z-index:20;text-align:center;text-shadow:0 0 10px rgba(80,150,255,0.4);transition:opacity 0.4s;"></div>
 
   <script>
     (() => {
       const canvas = document.getElementById('scene');
       const ctx = canvas.getContext('2d', { alpha: false });
       const camVideo = document.getElementById('camVideo');
+      const camFallbackHint = document.getElementById('camFallbackHint');
       const photoInput = document.getElementById('photoInput');
       const bgmAudio = document.getElementById('bgmAudio');
+
+      function setCamHint(text) {
+        if (!camFallbackHint) return;
+        camFallbackHint.textContent = text;
+        camFallbackHint.style.opacity = text ? '1' : '0';
+      }
 
       let W = window.innerWidth;
       let H = window.innerHeight;
@@ -862,10 +870,13 @@
         }
       }
 
-      // Attempt immediate autoplay on load, plus unlock on first user interaction
+      // Attempt immediate autoplay on load, plus unlock audio & retry camera on first user interaction
       ensureMusicPlaying();
       const unlockAudioOnce = () => {
         ensureMusicPlaying();
+        if (!cameraActive && !cameraStarting && state.phase !== 'ended') {
+          startCamera();
+        }
         window.removeEventListener('pointerdown', unlockAudioOnce);
         window.removeEventListener('keydown', unlockAudioOnce);
         window.removeEventListener('touchstart', unlockAudioOnce);
@@ -958,9 +969,10 @@
       });
 
       // ============================================================
-      // 9. Optional Real-Time Webcam Hand Gesture Recognition (MediaPipe Hands)
+      // 9. Real-Time Webcam Hand Gesture Recognition (Multi-CDN + Mobile Safe)
       // ============================================================
       let cameraActive = false;
+      let cameraStarting = false;
       let mpStream = null;
       let mpHands = null;
       let gestureLoopId = null;
@@ -968,16 +980,36 @@
       let stableCount = 0;
       let prevHandX = null;
 
-      function loadScript(src) {
+      const MP_CDN_BASES = [
+        'https://fastly.jsdelivr.net/npm/@mediapipe/hands/',
+        'https://unpkg.com/@mediapipe/hands/',
+        'https://cdn.jsdelivr.net/npm/@mediapipe/hands/',
+      ];
+
+      function loadScriptWithTimeout(src, timeoutMs = 8000) {
         return new Promise((resolve, reject) => {
           if (document.querySelector(`script[src="${src}"]`)) return resolve();
           const s = document.createElement('script');
           s.src = src;
           s.crossOrigin = 'anonymous';
-          s.onload = resolve;
-          s.onerror = reject;
+          const timer = setTimeout(() => {
+            s.remove();
+            reject(new Error('timeout'));
+          }, timeoutMs);
+          s.onload = () => { clearTimeout(timer); resolve(); };
+          s.onerror = (e) => { clearTimeout(timer); s.remove(); reject(e); };
           document.head.appendChild(s);
         });
+      }
+
+      async function loadMediaPipeHands() {
+        for (const base of MP_CDN_BASES) {
+          try {
+            await loadScriptWithTimeout(`${base}hands.js`, 9000);
+            if (window.Hands) return base;
+          } catch (_) {}
+        }
+        throw new Error('All MediaPipe CDNs failed');
       }
 
       function classifyHand(lm) {
@@ -1015,32 +1047,41 @@
 
       function stopCamera() {
         cameraActive = false;
+        cameraStarting = false;
         cancelAnimationFrame(gestureLoopId);
         mpStream?.getTracks().forEach((t) => t.stop());
         mpStream = null;
         prevHandX = null;
+        setCamHint('');
       }
 
       async function startCamera() {
-        if (cameraActive) return;
+        if (cameraActive || cameraStarting) return;
+        cameraStarting = true;
         try {
-          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            setCamHint('请用系统浏览器打开（微信内可能限制摄像头）或点击屏幕体验');
+            cameraStarting = false;
+            return;
+          }
           mpStream = await navigator.mediaDevices.getUserMedia({
-            video: { width: 320, height: 240, facingMode: 'user' },
+            video: { width: { ideal: 320 }, height: { ideal: 240 }, facingMode: 'user' },
+            audio: false,
           });
           camVideo.srcObject = mpStream;
+          camVideo.muted = true;
           await camVideo.play();
 
-          await loadScript('https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js');
+          const cdnBase = await loadMediaPipeHands();
 
           mpHands = new window.Hands({
-            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`,
+            locateFile: (file) => `${cdnBase}${file}`,
           });
           mpHands.setOptions({
             maxNumHands: 1,
             modelComplexity: 0,
-            minDetectionConfidence: 0.65,
-            minTrackingConfidence: 0.6,
+            minDetectionConfidence: 0.6,
+            minTrackingConfidence: 0.55,
           });
 
           mpHands.onResults((results) => {
@@ -1120,6 +1161,8 @@
           });
 
           cameraActive = true;
+          cameraStarting = false;
+          setCamHint('');
           const pump = async () => {
             if (!cameraActive) return;
             if (camVideo.readyState >= 2) {
@@ -1130,9 +1173,15 @@
             gestureLoopId = requestAnimationFrame(pump);
           };
           pump();
-        } catch (_) {
+        } catch (err) {
+          cameraStarting = false;
           mpStream?.getTracks().forEach((t) => t.stop());
           mpStream = null;
+          if (err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')) {
+            setCamHint('未授权摄像头：请点击地址栏允许相机权限，或直接点击屏幕体验');
+          } else {
+            setCamHint('手势模型加载中/受限：请用 Chrome/Safari 打开，或点击屏幕直接体验');
+          }
         }
       }
 
