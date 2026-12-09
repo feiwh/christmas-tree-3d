@@ -560,19 +560,19 @@ def main():
     next_meteor_t = 2.5
     fly_trail = []
 
-    # 背景音乐初始化（自动查找同目录 lonely_christmas.mp3，按 M 可开关/选择音频）
+    # 背景音乐初始化（自动查找同目录 一丝不挂.mp3，按 M 可开关/选择音频）
     music_on = False
     music_loaded = False
-    bgm_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lonely_christmas.mp3")
+    bgm_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "一丝不挂.mp3")
     try:
         pygame.mixer.init()
         if os.path.exists(bgm_path):
             pygame.mixer.music.load(bgm_path)
-            pygame.mixer.music.set_volume(0.65)
+            pygame.mixer.music.set_volume(0.68)
             pygame.mixer.music.play(-1)
             music_loaded = True
             music_on = True
-            print("[音乐] 已自动加载并播放 lonely_christmas.mp3")
+            print("[音乐] 已自动加载并播放 一丝不挂.mp3")
     except Exception as e:
         print(f"[音乐] 音频初始化跳过: {e}")
 

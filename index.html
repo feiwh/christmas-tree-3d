@@ -265,8 +265,8 @@
       <button class="btn active" id="btnTree">🎄 圣诞树</button>
       <button class="btn" id="btnPhotos">🖼️ 照片墙</button>
       <button class="btn" id="btnFlyAway">🛷 变雪橇飞走</button>
-      <button class="btn" id="btnMusic">🎵 音乐: 关</button>
-      <button class="btn" id="btnLoadMusic">🎶 选Lonely Christmas</button>
+      <button class="btn" id="btnMusic">🎵 一丝不挂: 关</button>
+      <button class="btn" id="btnLoadMusic">🎶 换首音乐</button>
       <button class="btn" id="btnCamera">📷 开启手势</button>
       <button class="btn" id="btnUpload">📁 导入照片</button>
       <button class="btn" id="btnFullscreen">⛶ 全屏</button>
@@ -275,7 +275,7 @@
 
   <input type="file" id="photoInput" accept="image/*" multiple />
   <input type="file" id="musicInput" accept="audio/*" />
-  <audio id="bgmAudio" loop preload="auto" src="lonely_christmas.mp3"></audio>
+  <audio id="bgmAudio" loop preload="auto" src="%E4%B8%80%E4%B8%9D%E4%B8%8D%E6%8C%82.mp3"></audio>
   <div class="toast" id="toast"></div>
 
   <script>
@@ -820,6 +820,7 @@
           state.phase = 'sleigh_shatter';
           state.sleighShatterP = 0;
           modeText.textContent = '圣诞树凝聚中...';
+          if (!musicOn) startMusic(true);
           showToast('✨ 第一轮手势已触发，雪橇化作星尘凝聚圣诞树！');
           return true;
         }
@@ -988,23 +989,22 @@
         clearInterval(synthTimer);
         synthTimer = null;
         btnMusic.classList.remove('active');
-        btnMusic.textContent = '🎵 音乐: 关';
+        btnMusic.textContent = '🎵 一丝不挂: 关';
       }
 
-      async function startMusic() {
+      async function startMusic(silentToast = false) {
         musicOn = true;
         btnMusic.classList.add('active');
         try {
-          bgmAudio.volume = 0.65;
+          bgmAudio.volume = 0.68;
           await bgmAudio.play();
           clearInterval(synthTimer);
-          btnMusic.textContent = hasCustomMp3 ? '🎵 Lonely Christmas' : '🎵 音乐: 开';
-          showToast('🎵 正在播放背景音乐');
+          btnMusic.textContent = hasCustomMp3 ? '🎵 音乐: 播放中' : '🎵 一丝不挂';
+          if (!silentToast) showToast('🎵 正在播放：《一丝不挂》');
         } catch (_) {
-          // If lonely_christmas.mp3 is not uploaded yet, play built-in gentle winter piano
           startSynthFallback();
           btnMusic.textContent = '🎵 圣诞钢琴伴奏';
-          showToast('未检测到 lonely_christmas.mp3，已开启内置钢琴伴奏（可点右方按钮选歌）');
+          if (!silentToast) showToast('音频未能自动播放，已开启内置钢琴伴奏');
         }
       }
 
