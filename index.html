@@ -296,9 +296,10 @@
       // ============================================================
       const state = {
         mode: 'tree',         // 'tree' | 'photos'
-        phase: 'sleigh_enter',// 'sleigh_enter' | 'sleigh_wait' | 'sleigh_shatter' | 'growing' | 'ready' | 'finale_morph' | 'sleigh_flyaway' | 'ended'
-        sleighEnterP: 0,      // 0 -> 1 (fly in and hover)
-        sleighShatterP: 0,    // 0 -> 1 (shatter after 1st gesture)
+        phase: 'idle_wait',   // 'idle_wait' | 'sleigh_enter' | 'sleigh_shatter' | 'growing' | 'ready' | 'finale_morph' | 'sleigh_flyaway' | 'ended'
+        introFirstGesture: null, // must see fist->open OR open->fist before sleigh enters
+        sleighEnterP: 0,      // 0 -> 1 (slow graceful fly-in)
+        sleighShatterP: 0,    // 0 -> 1 (shatter into tree)
         growProgress: 0,      // 0 -> 1
         finaleMorphP: 0,      // 0 -> 1 (tree dissolves back into sleigh)
         flyAwayP: 0,          // 0 -> 1 (sleigh flies away to top-right sky)
@@ -749,14 +750,19 @@
       // ============================================================
       let renderedCardRects = [];
 
-      function triggerTreeTransformation() {
-        if (state.phase === 'sleigh_enter' || state.phase === 'sleigh_wait') {
-          state.phase = 'sleigh_shatter';
+      function startSleighEntrance() {
+        if (state.phase === 'idle_wait') {
+          state.phase = 'sleigh_enter';
+          state.sleighEnterP = 0;
           state.sleighShatterP = 0;
           ensureMusicPlaying();
           return true;
         }
         return false;
+      }
+
+      function triggerTreeTransformation() {
+        return startSleighEntrance();
       }
 
       function getFrontmostPhotoIndex() {
@@ -798,10 +804,11 @@
       }
 
       function startFinaleFlyAway() {
-        if (state.phase === 'sleigh_enter' || state.phase === 'sleigh_wait') {
+        if (state.phase === 'idle_wait') return;
+        if (state.phase === 'sleigh_enter') {
           state.phase = 'sleigh_flyaway';
           state.flyAwayP = 0;
-        } else if (state.phase !== 'finale_morph' && state.phase !== 'sleigh_flyaway') {
+        } else if (state.phase !== 'finale_morph' && state.phase !== 'sleigh_flyaway' && state.phase !== 'ended') {
           state.mode = 'tree';
           releasePhoto();
           state.phase = 'finale_morph';
@@ -811,11 +818,7 @@
       }
 
       function setMode(nextMode) {
-        if (state.phase === 'finale_morph' || state.phase === 'sleigh_flyaway' || state.phase === 'ended') {
-          return;
-        }
-        if (state.phase === 'sleigh_enter' || state.phase === 'sleigh_wait') {
-          triggerTreeTransformation();
+        if (state.phase === 'idle_wait' || state.phase === 'sleigh_enter' || state.phase === 'sleigh_shatter' || state.phase === 'finale_morph' || state.phase === 'sleigh_flyaway' || state.phase === 'ended') {
           return;
         }
         if (state.phase !== 'ready') {
@@ -832,7 +835,8 @@
         state.grabbedIndex = -1;
         state.grabMix = 0;
         state.grabOffsetX = 0;
-        state.phase = 'sleigh_enter';
+        state.phase = 'idle_wait';
+        state.introFirstGesture = null;
         state.sleighEnterP = 0;
         state.sleighShatterP = 0;
         state.finaleMorphP = 0;
@@ -1059,11 +1063,20 @@
                 stableCount = 1;
               }
 
-              // 1) Waiting for FIRST gesture after sleigh arrives
-              if (state.phase === 'sleigh_wait') {
-                if (stableCount >= 3 || Math.abs(vx) > 0.035) {
-                  triggerTreeTransformation();
+              // 1) Initial waiting state: require a full 2-step gesture cycle (fist -> open OR open -> fist)
+              if (state.phase === 'idle_wait') {
+                if (stableCount >= 3 && (g === 'fist' || g === 'open')) {
+                  if (state.introFirstGesture === null) {
+                    state.introFirstGesture = g;
+                  } else if (state.introFirstGesture !== g) {
+                    startSleighEntrance();
+                  }
                 }
+                return;
+              }
+
+              // Ignore gestures while sleigh is flying in / shattering / growing
+              if (state.phase !== 'ready') {
                 return;
               }
 
@@ -1315,13 +1328,31 @@
         }
       }
 
-      function drawSleighIntro(t) {
-        const ease = 1 - Math.pow(1 - Math.min(1, state.sleighEnterP), 2.2);
-        const hoverBob = state.phase === 'sleigh_wait' ? Math.sin(t * 2.4) * 10 : Math.sin(ease * Math.PI * 2) * 12;
-        const cx = W * (0.14 + ease * 0.36);
-        const cy = H * (0.62 - ease * 0.16) + hoverBob;
+      function drawSleighIntro(t, dt) {
+        const p = Math.min(1, state.sleighEnterP);
+        // Smooth ease-in-out glide from offscreen bottom-left into center sky
+        const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+        const bob = Math.sin(p * Math.PI * 3.0) * 14 * (1 - p * 0.5);
+        const cx = W * (-0.12 + ease * 0.62);
+        const cy = H * (0.72 - ease * 0.26) + bob;
         const shatter = state.phase === 'sleigh_shatter' ? state.sleighShatterP : 0;
-        const scale = Math.min(W, H) / 760;
+        const scale = (Math.min(W, H) / 760) * (0.68 + 0.32 * ease);
+
+        // Emit soft stardust trail while sleigh glides in
+        if (state.phase === 'sleigh_enter' && p > 0.02 && p < 0.96) {
+          for (let k = 0; k < 2; k++) {
+            flyTrailParticles.push({
+              x: cx - 80 * scale + (Math.random() - 0.5) * 32 * scale,
+              y: cy + 20 * scale + (Math.random() - 0.5) * 24 * scale,
+              vx: -28 - Math.random() * 45,
+              vy: 8 + Math.random() * 25,
+              life: 0,
+              maxLife: 0.75 + Math.random() * 0.55,
+              size: (3 + Math.random() * 4.5) * scale,
+              sprite: Math.random() < 0.55 ? SPRITES.gold : SPRITES.iceBlue,
+            });
+          }
+        }
 
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
@@ -1590,22 +1621,23 @@
         lastTime = now;
         state.time += dt;
 
-        // Phase progression: sleigh enters -> WAITS for 1st gesture -> shatters -> tree grows -> ready -> finale_morph -> sleigh_flyaway -> ended
+        // Phase progression: idle_wait (fist<->open cycle) -> slow sleigh_enter (~5s) -> sleigh_shatter -> growing -> ready -> finale_morph -> sleigh_flyaway -> ended
         if (state.phase === 'sleigh_enter') {
-          state.sleighEnterP += dt * 0.45;
+          state.sleighEnterP += dt * 0.20;
           if (state.sleighEnterP >= 1) {
             state.sleighEnterP = 1;
-            state.phase = 'sleigh_wait';
+            state.phase = 'sleigh_shatter';
+            state.sleighShatterP = 0;
           }
         } else if (state.phase === 'sleigh_shatter') {
-          state.sleighShatterP += dt * 1.15;
-          state.growProgress = Math.min(1, state.growProgress + dt * 0.42);
+          state.sleighShatterP += dt * 0.85;
+          state.growProgress = Math.min(1, state.growProgress + dt * 0.38);
           if (state.sleighShatterP >= 1) {
             state.sleighShatterP = 1;
             state.phase = 'growing';
           }
         } else if (state.phase === 'growing') {
-          state.growProgress += dt * 0.52;
+          state.growProgress += dt * 0.45;
           if (state.growProgress >= 1) {
             state.growProgress = 1;
             state.phase = 'ready';
@@ -1649,9 +1681,9 @@
         // 1. Background + stars + snow + 3D ambient fireflies + shooting stars
         drawBackground(state.time, dt);
 
-        // 2. Santa sleigh intro / hover / shatter
-        if (state.phase === 'sleigh_enter' || state.phase === 'sleigh_wait' || state.phase === 'sleigh_shatter') {
-          drawSleighIntro(state.time);
+        // 2. Santa sleigh slow entrance / shatter
+        if (state.phase === 'sleigh_enter' || state.phase === 'sleigh_shatter') {
+          drawSleighIntro(state.time, dt);
         }
 
         // 2.5 Finale morph back into sleigh & fly away

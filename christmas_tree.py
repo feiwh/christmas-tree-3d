@@ -623,7 +623,8 @@ def main():
     photo_cards = build_photo_cards(init_surfs)
 
     # 状态机
-    phase = "sleigh_enter"   # 'sleigh_enter' -> 'sleigh_wait' -> 'sleigh_shatter' -> 'growing' -> 'ready' -> 'finale_morph' -> 'sleigh_flyaway' -> 'ended'
+    phase = "idle_wait"      # 'idle_wait' -> 'sleigh_enter' -> 'sleigh_shatter' -> 'growing' -> 'ready' -> 'finale_morph' -> 'sleigh_flyaway' -> 'ended'
+    intro_first_gesture = None  # 必须先握拳再张手，或先张手再握拳，才召唤雪橇进场
     mode = "tree"            # 'tree' | 'photos'
     sleigh_enter_p = 0.0
     sleigh_shatter_p = 0.0
@@ -669,9 +670,10 @@ def main():
         return W * 0.5 + x1 * sc, H * 0.43 + y2 * sc, sc, z2
 
     def trigger_tree():
-        nonlocal phase, sleigh_shatter_p
-        if phase in ("sleigh_enter", "sleigh_wait"):
-            phase = "sleigh_shatter"
+        nonlocal phase, sleigh_enter_p, sleigh_shatter_p
+        if phase == "idle_wait":
+            phase = "sleigh_enter"
+            sleigh_enter_p = 0.0
             sleigh_shatter_p = 0.0
             return True
         return False
@@ -779,7 +781,8 @@ def main():
                         if mode == "tree":
                             grabbed_idx = -1
                 elif ev.key == pygame.K_r:
-                    phase = "sleigh_enter"
+                    phase = "idle_wait"
+                    intro_first_gesture = None
                     mode = "tree"
                     sleigh_enter_p = 0.0
                     sleigh_shatter_p = 0.0
@@ -848,11 +851,14 @@ def main():
             stable_cnt = 1
 
         if g != "none" and phase not in ("finale_morph", "sleigh_flyaway", "ended"):
-            # 1) 雪橇悬停等待第一轮手势！
-            if phase == "sleigh_wait":
-                if stable_cnt >= 3 or abs(vx) > 0.035:
-                    trigger_tree()
-            else:
+            # 1) 初始等待：必须先握拳再张开五指，或者先张开五指再握拳，才让雪橇开始飞入
+            if phase == "idle_wait":
+                if stable_cnt >= 3 and g in ("fist", "open"):
+                    if intro_first_gesture is None:
+                        intro_first_gesture = g
+                    elif intro_first_gesture != g:
+                        trigger_tree()
+            elif phase == "ready":
                 # 2) 手往哪边挥，照片往哪边移动
                 if abs(vx) > 0.015:
                     if grabbed_idx != -1:
@@ -882,18 +888,19 @@ def main():
 
         # ---- 状态推进 ----
         if phase == "sleigh_enter":
-            sleigh_enter_p += dt * 0.45
+            sleigh_enter_p += dt * 0.20
             if sleigh_enter_p >= 1.0:
                 sleigh_enter_p = 1.0
-                phase = "sleigh_wait"
+                phase = "sleigh_shatter"
+                sleigh_shatter_p = 0.0
         elif phase == "sleigh_shatter":
-            sleigh_shatter_p += dt * 1.15
-            grow_p = min(1.0, grow_p + dt * 0.42)
+            sleigh_shatter_p += dt * 0.85
+            grow_p = min(1.0, grow_p + dt * 0.38)
             if sleigh_shatter_p >= 1.0:
                 sleigh_shatter_p = 1.0
                 phase = "growing"
         elif phase == "growing":
-            grow_p += dt * 0.52
+            grow_p += dt * 0.45
             if grow_p >= 1.0:
                 grow_p = 1.0
                 phase = "ready"
@@ -982,14 +989,24 @@ def main():
                 hw = sp.get_width() // 2
                 screen.blit(sp, (int(pr[0]) - hw, int(pr[1]) - hw), special_flags=pygame.BLEND_RGB_ADD)
 
-        # ---- 2. 圣诞雪橇进场 / 悬停等待 / 炸裂 ----
-        if phase in ("sleigh_enter", "sleigh_wait", "sleigh_shatter"):
-            ease = 1.0 - (1.0 - sleigh_enter_p) ** 2.2
-            bob = math.sin(t_now * 2.4) * 10 if phase == "sleigh_wait" else math.sin(ease * math.tau) * 12
-            cx = W * (0.14 + ease * 0.36)
-            cy = H * (0.60 - ease * 0.15) + bob
+        # ---- 2. 圣诞雪橇缓慢优雅进场 / 炸裂成树 ----
+        if phase in ("sleigh_enter", "sleigh_shatter"):
+            p = min(1.0, sleigh_enter_p)
+            ease = 2 * p * p if p < 0.5 else 1.0 - ((-2 * p + 2) ** 2) / 2.0
+            bob = math.sin(p * math.pi * 3.0) * 14 * (1.0 - p * 0.5)
+            cx = W * (-0.12 + ease * 0.62)
+            cy = H * (0.72 - ease * 0.26) + bob
             shatter = sleigh_shatter_p if phase == "sleigh_shatter" else 0.0
-            sc = min(W, H) / 760.0
+            sc = (min(W, H) / 760.0) * (0.68 + 0.32 * ease)
+            if phase == "sleigh_enter" and 0.02 < p < 0.96:
+                for _ in range(2):
+                    fly_trail.append([
+                        cx - 80 * sc + random.uniform(-16, 16) * sc,
+                        cy + 20 * sc + random.uniform(-12, 12) * sc,
+                        random.uniform(-70, -25), random.uniform(8, 30),
+                        0.0, random.uniform(0.7, 1.2), random.uniform(5, 10) * sc,
+                        "gold" if random.random() < 0.55 else "ice"
+                    ])
             for pt in sleigh_pts:
                 if shatter > 0.96:
                     continue
