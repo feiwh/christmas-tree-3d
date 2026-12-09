@@ -1,19 +1,4 @@
 # -*- coding: utf-8 -*-
-"""
-3D 粒子圣诞树 · Python 桌面手势交互版
-依赖安装: pip install -r requirements.txt
-运行方式: python christmas_tree.py
-
-手势交互流程:
-1. 启动后发光粒子圣诞雪橇进场并悬停，等待你的【第一轮手势】（握拳 / 张手 / 挥手，或按 Space / 点击屏幕）后，
-   雪橇炸裂为漫天星尘，自底向上螺旋凝聚成 3D 粒子圣诞树。
-2. ✊ 握拳: 凝聚 / 保持 3D 粒子圣诞树
-3. 🖐️ 张开五指: 绽放 3D 悬浮照片墙（支持读取 ./photos/ 文件夹或按 I 键导入本地照片）
-4. 🤏 捏合（大拇指与食指靠近）: 抓取最前方的照片并放大到屏幕中央；松开即放回
-5. 👋 手往哪边挥，照片往哪边移动:
-   - 照片墙模式：手往右挥，照片墙顺着向右加速旋转；手往左挥，向左旋转
-   - 放大照片模式：手往右挥，当前照片向右滑出并切换到下一张；手往左挥，向左切换
-"""
 
 import math
 import os
@@ -21,6 +6,7 @@ import random
 import threading
 import time
 import tkinter as tk
+import urllib.request
 from tkinter import filedialog
 
 import numpy as np
@@ -38,8 +24,42 @@ except ImportError:
 
 
 # ============================================================
-# 1. 摄像头手势追踪线程 (OpenCV + MediaPipe Hands)
+# 1. 摄像头手势追踪线程 (OpenCV + MediaPipe 双版本兼容)
 # ============================================================
+MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
+MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hand_landmarker.task")
+
+
+def open_camera_robust():
+    """在 Windows/PyCharm 下优先用 DirectShow(CAP_DSHOW) 尝试多个设备号，避免 MSMF 卡死或打不开。"""
+    if os.name == "nt":
+        backends = [
+            ("CAP_DSHOW", cv2.CAP_DSHOW),
+            ("CAP_MSMF", cv2.CAP_MSMF),
+            ("DEFAULT", None),
+        ]
+    else:
+        backends = [("DEFAULT", None)]
+
+    for cam_idx in (0, 1, 2):
+        for name, backend in backends:
+            try:
+                cap = cv2.VideoCapture(cam_idx, backend) if backend is not None else cv2.VideoCapture(cam_idx)
+                if cap is not None and cap.isOpened():
+                    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 320)
+                    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 240)
+                    # 预热读取一帧确认真的能出图
+                    ok, frame = cap.read()
+                    if ok and frame is not None and frame.size > 0:
+                        print(f"[摄像头] 成功打开设备 #{cam_idx} (后端: {name})")
+                        return cap
+                if cap is not None:
+                    cap.release()
+            except Exception as e:
+                print(f"[摄像头] 尝试设备 #{cam_idx} ({name}) 失败: {e}")
+    return None
+
+
 class HandTracker:
     def __init__(self):
         self.enabled = False
@@ -58,9 +78,7 @@ class HandTracker:
             return
         if cv2 is None or mp is None:
             self.status_text = "缺少 opencv-python 或 mediapipe"
-            return
-        if not hasattr(mp, "solutions") or not hasattr(mp.solutions, "hands"):
-            self.status_text = "当前 mediapipe 版本不含 solutions.hands"
+            print("[手势] 请先安装依赖: pip install opencv-python mediapipe")
             return
 
         self.running = True
@@ -114,44 +132,89 @@ class HandTracker:
             return "fist"
         return "neutral"
 
-    def _loop(self):
-        cap = cv2.VideoCapture(0)
-        if not cap.isOpened():
+    def _init_detector(self):
+        """兼容旧版 mp.solutions.hands 与新版 mediapipe >= 0.10.30 / 1.x Tasks API。"""
+        if hasattr(mp, "solutions") and hasattr(mp.solutions, "hands"):
+            hands = mp.solutions.hands.Hands(
+                max_num_hands=1,
+                model_complexity=0,
+                min_detection_confidence=0.65,
+                min_tracking_confidence=0.6,
+            )
+            return "solutions", hands
+
+        # 新版 MediaPipe Tasks API (HandLandmarker)
+        from mediapipe.tasks import python as mp_python
+        from mediapipe.tasks.python import vision as mp_vision
+
+        if not os.path.exists(MODEL_PATH):
             with self.lock:
-                self.status_text = "无法打开摄像头"
+                self.status_text = "首次运行：正在下载手势模型..."
+            print(f"[手势] 正在下载 MediaPipe 手势模型到 {MODEL_PATH} ...")
+            urllib.request.urlretrieve(MODEL_URL, MODEL_PATH)
+            print("[手势] 模型下载完成！")
+
+        options = mp_vision.HandLandmarkerOptions(
+            base_options=mp_python.BaseOptions(model_asset_path=MODEL_PATH),
+            running_mode=mp_vision.RunningMode.VIDEO,
+            num_hands=1,
+            min_hand_detection_confidence=0.6,
+            min_hand_presence_confidence=0.6,
+            min_tracking_confidence=0.55,
+        )
+        landmarker = mp_vision.HandLandmarker.create_from_options(options)
+        return "tasks", landmarker
+
+    def _loop(self):
+        cap = open_camera_robust()
+        if cap is None:
+            with self.lock:
+                self.status_text = "无法打开摄像头 (请检查权限/占用)"
                 self.running = False
                 self.enabled = False
+            print("[摄像头] 打开失败！请检查：1) 是否被浏览器/微信/腾讯会议占用；2) Windows 设置 -> 隐私和安全性 -> 相机 -> 允许桌面应用访问相机。")
             return
 
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, 320)
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 240)
-        mp_hands = mp.solutions.hands
-        hands = mp_hands.Hands(
-            max_num_hands=1,
-            model_complexity=0,
-            min_detection_confidence=0.65,
-            min_tracking_confidence=0.6,
-        )
+        try:
+            api_kind, detector = self._init_detector()
+        except Exception as e:
+            cap.release()
+            with self.lock:
+                self.status_text = f"手势模型加载失败"
+                self.running = False
+                self.enabled = False
+            print(f"[手势] 初始化检测器失败: {e}")
+            return
 
         with self.lock:
             self.status_text = "手势追踪中"
 
+        start_ms = int(time.time() * 1000)
         try:
             while self.running:
                 ok, frame = cap.read()
-                if not ok:
+                if not ok or frame is None:
                     time.sleep(0.02)
                     continue
 
                 frame = cv2.flip(frame, 1)  # 镜像，确保手往右挥画面往右
                 rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                res = hands.process(rgb)
+
+                lm = None
+                if api_kind == "solutions":
+                    res = detector.process(rgb)
+                    if res.multi_hand_landmarks:
+                        lm = res.multi_hand_landmarks[0].landmark
+                else:
+                    mp_img = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+                    ts_ms = max(1, int(time.time() * 1000) - start_ms)
+                    res = detector.detect_for_video(mp_img, ts_ms)
+                    if res.hand_landmarks:
+                        lm = res.hand_landmarks[0]
 
                 gesture = "none"
                 vx = 0.0
-                if res.multi_hand_landmarks:
-                    hand_lm = res.multi_hand_landmarks[0]
-                    lm = hand_lm.landmark
+                if lm is not None:
                     gesture = self._classify(lm)
 
                     # 手掌中心 X (0=左, 1=右)
@@ -175,7 +238,7 @@ class HandTracker:
                     self.vx = vx
                     self.preview_surface = surf
         finally:
-            hands.close()
+            detector.close()
             cap.release()
 
     def read(self):
