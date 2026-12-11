@@ -678,50 +678,13 @@ def main():
         sc = fov / denom
         return W * 0.5 + x1 * sc, H * 0.43 + y2 * sc, sc, z2
 
-    def trigger_tree():
-        nonlocal phase, sleigh_enter_p, sleigh_shatter_p
-        if phase == "idle_wait":
-            phase = "sleigh_enter"
-            sleigh_enter_p = 0.0
-            sleigh_shatter_p = 0.0
-            return True
-        return False
-
-    def get_frontmost_photo():
-        best_i, best_z = 0, 1e9
-        for i, c in enumerate(photo_cards):
-            pr = project_pt(c["tx"], c["ty"], c["tz"])
-            if pr and pr[3] < best_z:
-                best_z = pr[3]
-                best_i = i
-        return best_i
-
-    def switch_grabbed(direction):
-        nonlocal grabbed_idx, grab_offset_x
-        if grabbed_idx == -1 or not photo_cards:
-            return
-        grabbed_idx = (grabbed_idx + direction) % len(photo_cards)
-        grab_offset_x = -direction * 180.0
-
-    def start_finale_flyaway():
-        nonlocal phase, mode, grabbed_idx, finale_morph_p, fly_away_p
-        if phase in ("sleigh_enter", "sleigh_wait"):
-            phase = "sleigh_flyaway"
-            fly_away_p = 0.0
-        elif phase not in ("finale_morph", "sleigh_flyaway"):
-            mode = "tree"
-            grabbed_idx = -1
-            phase = "finale_morph"
-            finale_morph_p = 0.0
-            fly_away_p = 0.0
-
     def toggle_music():
         nonlocal music_on, music_loaded
         if not music_loaded:
             root = tk.Tk()
             root.withdraw()
             path = filedialog.askopenfilename(
-                title="选择陈奕迅 Lonely Christmas (MP3/WAV/OGG)",
+                title="选择背景音乐 (MP3/WAV/OGG)",
                 filetypes=[("音频文件", "*.mp3;*.wav;*.ogg")],
             )
             root.destroy()
@@ -741,23 +704,6 @@ def main():
         else:
             pygame.mixer.music.unpause()
             music_on = True
-
-    def import_photos_dialog():
-        nonlocal photo_cards, mode, phase, grow_p
-        root = tk.Tk()
-        root.withdraw()
-        paths = filedialog.askopenfilenames(
-            title="选择要导入 3D 照片墙的照片",
-            filetypes=[("图片文件", "*.png;*.jpg;*.jpeg;*.webp;*.bmp")],
-        )
-        root.destroy()
-        if paths:
-            surfs = load_photos_from_paths(paths)
-            if surfs:
-                photo_cards = build_photo_cards(surfs)
-                phase = "ready"
-                grow_p = 1.0
-                mode = "photos"
 
     running = True
     t_now = 0.0
