@@ -724,8 +724,48 @@
         }
       }
 
-      // Initialize with 8 built-in festive photo cards
+      // Default local photos bundled in this folder
+      const DEFAULT_PHOTO_FILES = [
+        '3c61cea7e824230cb2f31f11bcb5d529.jpg',
+        '690c7182b2948984804d51694e2738f5.jpg',
+        '9a5370f45f144b2c06b52827dadb9210.jpg',
+        'a4ec8f4789b582d8ee25e026105a3902.jpg',
+        'aac1b1a0a77930793c98f51d93f82620.jpg',
+        'ae28a3deed9361a2bf08ddbabb8cbd7a.jpg',
+        'cbf10f47807545d8146021a9e04f5643.jpg',
+        'd6a105967d2a7a6efabc0ae0b7a0d8e7.jpg',
+        'd71c805355ee3921e5c75cb8c8074ef4.jpg',
+        'fdf99a4953cd5e09e0a5bb432beec781.jpg',
+        'fe9bb01da1737cb731326b767863faf0.jpg',
+      ];
+
+      // Initialize with fallback cards first, then replace with the 11 real photos as they load
       rebuildPhotoCards(Array.from({ length: 8 }, (_, i) => createDefaultPhotoCanvas(i)));
+
+      (function loadDefaultPhotos() {
+        const loaded = new Array(DEFAULT_PHOTO_FILES.length);
+        let done = 0;
+        let successCount = 0;
+
+        DEFAULT_PHOTO_FILES.forEach((src, idx) => {
+          const img = new Image();
+          img.onload = () => {
+            loaded[idx] = img;
+            successCount++;
+            done++;
+            if (done === DEFAULT_PHOTO_FILES.length && successCount > 0) {
+              rebuildPhotoCards(loaded.filter(Boolean));
+            }
+          };
+          img.onerror = () => {
+            done++;
+            if (done === DEFAULT_PHOTO_FILES.length && successCount > 0) {
+              rebuildPhotoCards(loaded.filter(Boolean));
+            }
+          };
+          img.src = src;
+        });
+      })();
 
       photoInput.addEventListener('change', (e) => {
         const files = Array.from(e.target.files || []);
@@ -1564,8 +1604,8 @@
         ctx.shadowBlur = 0;
 
         const img = card.img;
-        const iw = img.width || 240;
-        const ih = img.height || 300;
+        const iw = img.naturalWidth || img.width || 240;
+        const ih = img.naturalHeight || img.height || 300;
         const targetRatio = w / h;
         const imgRatio = iw / ih;
         let sx = 0, sy = 0, sw = iw, sh = ih;

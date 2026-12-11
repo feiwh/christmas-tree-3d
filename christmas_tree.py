@@ -608,16 +608,15 @@ def main():
     sleigh_pts = build_sleigh_points()
     gift_pts = build_gift_box()
 
-    # 自动加载 ./photos 文件夹中的图片（若有）
-    photo_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "photos")
-    init_surfs = []
-    if os.path.isdir(photo_dir):
-        files = [
-            os.path.join(photo_dir, f)
-            for f in sorted(os.listdir(photo_dir))
-            if f.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".bmp"))
-        ]
-        init_surfs = load_photos_from_paths(files)
+    # 自动加载同目录及 ./photos 文件夹中的图片（若有）
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    photo_files = []
+    for folder in (base_dir, os.path.join(base_dir, "photos")):
+        if os.path.isdir(folder):
+            for f in sorted(os.listdir(folder)):
+                if f.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".bmp")):
+                    photo_files.append(os.path.join(folder, f))
+    init_surfs = load_photos_from_paths(photo_files) if photo_files else []
     if not init_surfs:
         init_surfs = make_default_photo_surfaces()
     photo_cards = build_photo_cards(init_surfs)
