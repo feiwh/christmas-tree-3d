@@ -235,13 +235,26 @@
 </head>
 <body>
   <canvas id="scene"></canvas>
-  <audio id="bgmAudio" loop preload="auto" autoplay src="%E4%B8%80%E4%B8%9D%E4%B8%8D%E6%8C%82.mp3"></audio>
+  <audio id="bgmAudio" preload="auto" autoplay src="%E4%B8%80%E4%B8%9D%E4%B8%8D%E6%8C%82.mp3"></audio>
+  <div id="audioStartOverlay" style="position:fixed;inset:0;display:none;align-items:center;justify-content:center;z-index:30;cursor:pointer;background:rgba(2,5,16,0.18);">
+    <div style="text-align:center;color:#eef6ff;text-shadow:0 0 18px rgba(130,195,255,0.9);animation:pulseStart 2s ease-in-out infinite;">
+      <div style="font-size:34px;margin-bottom:10px;">✦</div>
+      <div style="font-size:15px;letter-spacing:3px;opacity:0.9;">轻触开启</div>
+    </div>
+  </div>
+  <style>
+    @keyframes pulseStart {
+      0%, 100% { opacity: 0.55; transform: scale(0.97); }
+      50% { opacity: 1; transform: scale(1.04); }
+    }
+  </style>
 
   <script>
     (() => {
       const canvas = document.getElementById('scene');
       const ctx = canvas.getContext('2d', { alpha: false });
       const bgmAudio = document.getElementById('bgmAudio');
+      const audioStartOverlay = document.getElementById('audioStartOverlay');
 
       let W = window.innerWidth;
       let H = window.innerHeight;
@@ -288,11 +301,12 @@
       };
 
       // ============================================================
-      // 2. Auto-Play Cinematic Timeline State
+      // 2. Auto-Play Cinematic Timeline State (Synced to 44s song -> ~40.3s total)
       // ============================================================
       const state = {
+        started: false,       // starts immediately if autoplay succeeds, or on first tap so music & sleigh start together
         mode: 'tree',         // 'tree' | 'photos'
-        // Timeline: sleigh_enter -> sleigh_shatter -> growing -> tree_show -> photos_expand -> photos_showcase -> photos_wait -> finale_morph -> sleigh_flyaway -> ended
+        // Timeline: sleigh_enter (4.2s) -> sleigh_shatter+growing (2.6s) -> tree_show (3.2s) -> photos_expand (2.2s) -> photos_showcase (18.5s for 3~5 photos) -> photos_wait (4.8s) -> finale_morph (1.8s) -> sleigh_flyaway (3.0s) -> ended (~40.3s < 44s song)
         phase: 'sleigh_enter',
         phaseTimer: 0,
         sleighEnterP: 0,
@@ -317,6 +331,9 @@
         showcaseStep: 0,
         showcaseSub: 'pause', // 'zoom_in' | 'zoom_out' | 'pause'
         showcaseTimer: 0,
+        showcaseZoomDur: 3.0,
+        showcaseOutDur: 1.0,
+        showcasePauseDur: 0.6,
         time: 0,
       };
 
@@ -778,25 +795,39 @@
       }
 
       let musicOn = false;
-      async function ensureMusicPlaying() {
-        if (musicOn && !bgmAudio.paused) return;
+      async function startShowWithMusic() {
+        if (state.started) return;
         try {
-          bgmAudio.volume = 0.68;
+          bgmAudio.currentTime = 0;
+          bgmAudio.volume = 0.72;
+          await bgmAudio.play();
+          musicOn = true;
+          state.started = true;
+          audioStartOverlay.style.display = 'none';
+        } catch (_) {
+          // Browser blocked autoplay before user interaction: show minimal tap overlay so music & show start together
+          audioStartOverlay.style.display = 'flex';
+        }
+      }
+
+      // Attempt immediate start on page load
+      startShowWithMusic();
+
+      const handleStartTap = async () => {
+        if (state.started) return;
+        try {
+          bgmAudio.currentTime = 0;
+          bgmAudio.volume = 0.72;
           await bgmAudio.play();
           musicOn = true;
         } catch (_) {}
-      }
-
-      ensureMusicPlaying();
-      const unlockAudioOnce = () => {
-        ensureMusicPlaying();
-        window.removeEventListener('pointerdown', unlockAudioOnce);
-        window.removeEventListener('keydown', unlockAudioOnce);
-        window.removeEventListener('touchstart', unlockAudioOnce);
+        state.started = true;
+        audioStartOverlay.style.display = 'none';
+        audioStartOverlay.removeEventListener('pointerdown', handleStartTap);
+        window.removeEventListener('keydown', handleStartTap);
       };
-      window.addEventListener('pointerdown', unlockAudioOnce);
-      window.addEventListener('keydown', unlockAudioOnce);
-      window.addEventListener('touchstart', unlockAudioOnce);
+      audioStartOverlay.addEventListener('pointerdown', handleStartTap);
+      window.addEventListener('keydown', handleStartTap);
 
       // Gentle optional pointer drag to orbit view
       canvas.addEventListener('pointerdown', (e) => {
@@ -1347,24 +1378,29 @@
         lastTime = now;
         state.time += dt;
 
-        // Full automatic cinematic timeline:
-        // sleigh_enter -> sleigh_shatter -> growing -> tree_show -> photos_expand -> photos_showcase (3~5 random zoomed photos) -> photos_wait (5s) -> finale_morph -> sleigh_flyaway -> ended
+        // Full automatic cinematic timeline (~40.3s total, finishing cleanly before the 44s song ends):
+        if (!state.started) {
+          drawBackground(state.time, dt);
+          requestAnimationFrame(tick);
+          return;
+        }
+
         if (state.phase === 'sleigh_enter') {
-          state.sleighEnterP += dt * 0.22; // ~4.5s graceful entrance
+          state.sleighEnterP += dt * 0.24; // ~4.2s graceful entrance
           if (state.sleighEnterP >= 1) {
             state.sleighEnterP = 1;
             state.phase = 'sleigh_shatter';
             state.sleighShatterP = 0;
           }
         } else if (state.phase === 'sleigh_shatter') {
-          state.sleighShatterP += dt * 0.85;
-          state.growProgress = Math.min(1, state.growProgress + dt * 0.38);
+          state.sleighShatterP += dt * 1.0;
+          state.growProgress = Math.min(1, state.growProgress + dt * 0.42);
           if (state.sleighShatterP >= 1) {
             state.sleighShatterP = 1;
             state.phase = 'growing';
           }
         } else if (state.phase === 'growing') {
-          state.growProgress += dt * 0.46;
+          state.growProgress += dt * 0.50;
           if (state.growProgress >= 1) {
             state.growProgress = 1;
             state.phase = 'tree_show';
@@ -1372,15 +1408,22 @@
           }
         } else if (state.phase === 'tree_show') {
           state.phaseTimer += dt;
-          if (state.phaseTimer >= 3.8) {
+          if (state.phaseTimer >= 3.2) {
             state.mode = 'photos';
             state.phase = 'photos_expand';
             state.phaseTimer = 0;
           }
         } else if (state.phase === 'photos_expand') {
           state.phaseTimer += dt;
-          if (state.phaseTimer >= 2.8) {
+          if (state.phaseTimer >= 2.2) {
             state.showcaseQueue = pickRandomShowcaseQueue();
+            const count = Math.max(1, state.showcaseQueue.length);
+            // Total showcase budget = 18.5s regardless of 3, 4, or 5 random photos
+            const perPhoto = 18.5 / count;
+            state.showcaseOutDur = 0.95;
+            state.showcasePauseDur = Math.max(0.45, Math.min(0.85, perPhoto * 0.16));
+            state.showcaseZoomDur = Math.max(2.1, perPhoto - state.showcaseOutDur - state.showcasePauseDur);
+
             state.showcaseStep = 0;
             state.showcaseSub = 'zoom_in';
             state.showcaseTimer = 0;
@@ -1393,23 +1436,20 @@
           state.showcaseTimer += dt;
           if (state.showcaseSub === 'zoom_in') {
             state.focusHoldTime += dt;
-            // Smoothly glide in + linger ~2.8s in center spotlight
-            if (state.showcaseTimer >= 3.0) {
-              state.focusTarget = 0; // smoothly glide back to 3D orbit (keep focusIndex alive!)
+            if (state.showcaseTimer >= state.showcaseZoomDur) {
+              state.focusTarget = 0;
               state.showcaseSub = 'zoom_out';
               state.showcaseTimer = 0;
             }
           } else if (state.showcaseSub === 'zoom_out') {
-            // Wait until card has smoothly glided all the way back into orbit
-            if (state.grabMix <= 0.015 || state.showcaseTimer >= 1.2) {
+            if (state.grabMix <= 0.015 || state.showcaseTimer >= state.showcaseOutDur) {
               state.grabMix = 0;
               state.focusIndex = -1;
               state.showcaseSub = 'pause';
               state.showcaseTimer = 0;
             }
           } else {
-            // Gentle 0.8s orbit spin before lifting the next random photo
-            if (state.showcaseTimer >= 0.8) {
+            if (state.showcaseTimer >= state.showcasePauseDur) {
               state.showcaseStep++;
               if (state.showcaseStep < state.showcaseQueue.length) {
                 state.focusIndex = state.showcaseQueue[state.showcaseStep];
@@ -1426,9 +1466,9 @@
             }
           }
         } else if (state.phase === 'photos_wait') {
-          // Wait ~5 seconds after all zoomed photos finish, then morph back into sleigh & fly away
+          // Wait ~4.8s (~5s) after all zoomed photos finish, then morph back into sleigh & fly away
           state.phaseTimer += dt;
-          if (state.phaseTimer >= 5.0) {
+          if (state.phaseTimer >= 4.8) {
             state.mode = 'tree';
             state.focusIndex = -1;
             state.focusTarget = 0;
@@ -1437,7 +1477,7 @@
             state.flyAwayP = 0;
           }
         } else if (state.phase === 'finale_morph') {
-          state.finaleMorphP += dt * 0.50;
+          state.finaleMorphP += dt * 0.55; // ~1.8s
           state.growProgress = Math.max(0, 1 - state.finaleMorphP * 1.15);
           if (state.finaleMorphP >= 1) {
             state.finaleMorphP = 1;
@@ -1446,7 +1486,7 @@
             state.flyAwayP = 0;
           }
         } else if (state.phase === 'sleigh_flyaway') {
-          state.flyAwayP += dt * 0.32;
+          state.flyAwayP += dt * 0.33; // ~3.0s
           if (state.flyAwayP >= 1) {
             state.flyAwayP = 1;
             state.phase = 'ended';

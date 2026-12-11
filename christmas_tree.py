@@ -576,8 +576,8 @@ def main():
         pygame.mixer.init()
         if os.path.exists(bgm_path):
             pygame.mixer.music.load(bgm_path)
-            pygame.mixer.music.set_volume(0.68)
-            pygame.mixer.music.play(-1)
+            pygame.mixer.music.set_volume(0.72)
+            pygame.mixer.music.play(0)  # 完整播放一遍（44秒），演出在40.3秒左右结束
             music_loaded = True
             music_on = True
             print("[音乐] 已自动加载并播放 一丝不挂.mp3")
@@ -654,6 +654,9 @@ def main():
     showcase_step = 0
     showcase_sub = "zoom_in"
     showcase_timer = 0.0
+    showcase_zoom_dur = 3.0
+    showcase_out_dur = 0.95
+    showcase_pause_dur = 0.6
 
     dragging = False
     last_mx, last_my = 0, 0
@@ -752,35 +755,41 @@ def main():
             elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1:
                 dragging = False
 
-        # ---- 全自动电影级时间轴推进 ----
+        # ---- 全自动电影级时间轴推进 (~40.3s，确保在 44s 音乐结束前优雅谢幕) ----
         if phase == "sleigh_enter":
-            sleigh_enter_p += dt * 0.22
+            sleigh_enter_p += dt * 0.24
             if sleigh_enter_p >= 1.0:
                 sleigh_enter_p = 1.0
                 phase = "sleigh_shatter"
                 sleigh_shatter_p = 0.0
         elif phase == "sleigh_shatter":
-            sleigh_shatter_p += dt * 0.85
-            grow_p = min(1.0, grow_p + dt * 0.38)
+            sleigh_shatter_p += dt * 1.0
+            grow_p = min(1.0, grow_p + dt * 0.42)
             if sleigh_shatter_p >= 1.0:
                 sleigh_shatter_p = 1.0
                 phase = "growing"
         elif phase == "growing":
-            grow_p += dt * 0.46
+            grow_p += dt * 0.50
             if grow_p >= 1.0:
                 grow_p = 1.0
                 phase = "tree_show"
                 phase_timer = 0.0
         elif phase == "tree_show":
             phase_timer += dt
-            if phase_timer >= 3.8:
+            if phase_timer >= 3.2:
                 mode = "photos"
                 phase = "photos_expand"
                 phase_timer = 0.0
         elif phase == "photos_expand":
             phase_timer += dt
-            if phase_timer >= 2.8:
+            if phase_timer >= 2.2:
                 showcase_queue = pick_random_showcase()
+                cnt = max(1, len(showcase_queue))
+                per_photo = 18.5 / cnt
+                showcase_out_dur = 0.95
+                showcase_pause_dur = max(0.45, min(0.85, per_photo * 0.16))
+                showcase_zoom_dur = max(2.1, per_photo - showcase_out_dur - showcase_pause_dur)
+
                 showcase_step = 0
                 showcase_sub = "zoom_in"
                 showcase_timer = 0.0
@@ -792,18 +801,18 @@ def main():
             showcase_timer += dt
             if showcase_sub == "zoom_in":
                 focus_hold_t += dt
-                if showcase_timer >= 3.0:
+                if showcase_timer >= showcase_zoom_dur:
                     focus_target = 0.0
                     showcase_sub = "zoom_out"
                     showcase_timer = 0.0
             elif showcase_sub == "zoom_out":
-                if grab_mix <= 0.015 or showcase_timer >= 1.2:
+                if grab_mix <= 0.015 or showcase_timer >= showcase_out_dur:
                     grab_mix = 0.0
                     grabbed_idx = -1
                     showcase_sub = "pause"
                     showcase_timer = 0.0
             else:
-                if showcase_timer >= 0.8:
+                if showcase_timer >= showcase_pause_dur:
                     showcase_step += 1
                     if showcase_step < len(showcase_queue):
                         grabbed_idx = showcase_queue[showcase_step]
@@ -818,7 +827,7 @@ def main():
                         phase_timer = 0.0
         elif phase == "photos_wait":
             phase_timer += dt
-            if phase_timer >= 5.0:
+            if phase_timer >= 4.8:
                 mode = "tree"
                 grabbed_idx = -1
                 focus_target = 0.0
@@ -826,7 +835,7 @@ def main():
                 finale_morph_p = 0.0
                 fly_away_p = 0.0
         elif phase == "finale_morph":
-            finale_morph_p += dt * 0.50
+            finale_morph_p += dt * 0.55
             grow_p = max(0.0, 1.0 - finale_morph_p * 1.15)
             if finale_morph_p >= 1.0:
                 finale_morph_p = 1.0
@@ -834,7 +843,7 @@ def main():
                 phase = "sleigh_flyaway"
                 fly_away_p = 0.0
         elif phase == "sleigh_flyaway":
-            fly_away_p += dt * 0.32
+            fly_away_p += dt * 0.33
             if fly_away_p >= 1.0:
                 fly_away_p = 1.0
                 phase = "ended"
