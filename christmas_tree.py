@@ -647,10 +647,12 @@ def main():
     target_rot_x = 0.16
 
     grabbed_idx = -1
+    focus_target = 0.0
     grab_mix = 0.0
+    focus_hold_t = 0.0
     showcase_queue = []
     showcase_step = 0
-    showcase_sub = "zoom"
+    showcase_sub = "zoom_in"
     showcase_timer = 0.0
 
     dragging = False
@@ -777,29 +779,41 @@ def main():
                 phase_timer = 0.0
         elif phase == "photos_expand":
             phase_timer += dt
-            if phase_timer >= 2.6:
+            if phase_timer >= 2.8:
                 showcase_queue = pick_random_showcase()
                 showcase_step = 0
-                showcase_sub = "zoom"
+                showcase_sub = "zoom_in"
                 showcase_timer = 0.0
+                focus_hold_t = 0.0
                 grabbed_idx = showcase_queue[0] if showcase_queue else -1
+                focus_target = 1.0 if grabbed_idx != -1 else 0.0
                 phase = "photos_showcase"
         elif phase == "photos_showcase":
             showcase_timer += dt
-            if showcase_sub == "zoom":
-                if showcase_timer >= 2.6:
+            if showcase_sub == "zoom_in":
+                focus_hold_t += dt
+                if showcase_timer >= 3.0:
+                    focus_target = 0.0
+                    showcase_sub = "zoom_out"
+                    showcase_timer = 0.0
+            elif showcase_sub == "zoom_out":
+                if grab_mix <= 0.015 or showcase_timer >= 1.2:
+                    grab_mix = 0.0
                     grabbed_idx = -1
                     showcase_sub = "pause"
                     showcase_timer = 0.0
             else:
-                if showcase_timer >= 1.1:
+                if showcase_timer >= 0.8:
                     showcase_step += 1
                     if showcase_step < len(showcase_queue):
                         grabbed_idx = showcase_queue[showcase_step]
-                        showcase_sub = "zoom"
+                        focus_target = 1.0
+                        focus_hold_t = 0.0
+                        showcase_sub = "zoom_in"
                         showcase_timer = 0.0
                     else:
                         grabbed_idx = -1
+                        focus_target = 0.0
                         phase = "photos_wait"
                         phase_timer = 0.0
         elif phase == "photos_wait":
@@ -807,6 +821,7 @@ def main():
             if phase_timer >= 5.0:
                 mode = "tree"
                 grabbed_idx = -1
+                focus_target = 0.0
                 phase = "finale_morph"
                 finale_morph_p = 0.0
                 fly_away_p = 0.0
@@ -825,14 +840,14 @@ def main():
                 phase = "ended"
 
         target_mix = 1.0 if mode == "photos" else 0.0
-        photo_mix += (target_mix - photo_mix) * min(1.0, dt * 4.0)
+        photo_mix += (target_mix - photo_mix) * min(1.0, dt * 2.2)
         pm_ease = 1.0 - (1.0 - photo_mix) ** 3
 
-        target_grab = 1.0 if grabbed_idx != -1 else 0.0
-        grab_mix += (target_grab - grab_mix) * min(1.0, dt * 5.2)
+        focus_spd = 2.6 if focus_target > 0.5 else 3.2
+        grab_mix += (focus_target - grab_mix) * min(1.0, dt * focus_spd)
 
         if not dragging:
-            target_rot_y += 0.0042
+            target_rot_y += 0.0042 * (1.0 - grab_mix * 0.55)
         rot_y += (target_rot_y - rot_y) * min(1.0, dt * 6.0)
         rot_x += (target_rot_x - rot_x) * min(1.0, dt * 6.0)
 
@@ -1077,17 +1092,19 @@ def main():
                 screen.blit(scaled, rect.topleft)
                 rendered_card_rects.append((i, frame_rect))
 
-            if grabbed_item is not None:
+            if grabbed_item is not None and grab_mix > 0.005:
                 i, c, pr = grabbed_item
-                ge = 1.0 - (1.0 - grab_mix) ** 3
+                ge = grab_mix * grab_mix * (3.0 - 2.0 * grab_mix)
                 bw = 110 * pr[2] * (0.25 + 0.75 * pm_ease)
                 bh = 138 * pr[2] * (0.25 + 0.75 * pm_ease)
-                zh = min(H * 0.56, 390)
+                breathe = 1.0 + math.sin(focus_hold_t * 1.1) * 0.022 * ge
+                zh = min(H * 0.56, 390) * breathe
                 zw = zh * (240 / 300)
                 cw = int(bw + (zw - bw) * ge)
                 ch = int(bh + (zh - bh) * ge)
+                arc_lift = math.sin(ge * math.pi) * -28.0
                 cx = int(pr[0] + (W * 0.5 - pr[0]) * ge)
-                cy = int(pr[1] + (H * 0.46 - pr[1]) * ge)
+                cy = int(pr[1] + (H * 0.46 - pr[1]) * ge + arc_lift)
                 pad = max(6, cw // 20)
                 frame_rect = pygame.Rect(cx - cw // 2 - pad, cy - ch // 2 - pad, cw + pad * 2, ch + int(pad * 2.4))
                 pygame.draw.rect(screen, (140, 205, 255), frame_rect.inflate(8, 8), 3, border_radius=8)
