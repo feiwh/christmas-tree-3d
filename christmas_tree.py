@@ -629,10 +629,11 @@ def main():
         init_surfs = make_default_photo_surfaces()
     photo_cards = build_photo_cards(init_surfs)
 
-    # 状态机
-    phase = "idle_wait"      # 'idle_wait' -> 'sleigh_enter' -> 'sleigh_shatter' -> 'growing' -> 'ready' -> 'finale_morph' -> 'sleigh_flyaway' -> 'ended'
-    intro_first_gesture = None  # 必须先握拳再张手，或先张手再握拳，才召唤雪橇进场
-    mode = "tree"            # 'tree' | 'photos'
+    # 全自动演出状态机:
+    # sleigh_enter -> sleigh_shatter -> growing -> tree_show -> photos_expand -> photos_showcase (随机放大3~5张) -> photos_wait (5s) -> finale_morph -> sleigh_flyaway -> ended
+    phase = "sleigh_enter"
+    phase_timer = 0.0
+    mode = "tree"
     sleigh_enter_p = 0.0
     sleigh_shatter_p = 0.0
     grow_p = 0.0
@@ -644,25 +645,24 @@ def main():
     target_rot_y = 0.0
     rot_x = 0.16
     target_rot_x = 0.16
-    swipe_vel = 0.0
 
     grabbed_idx = -1
     grab_mix = 0.0
-    grab_offset_x = 0.0
-    last_switch_time = 0.0
+    showcase_queue = []
+    showcase_step = 0
+    showcase_sub = "zoom"
+    showcase_timer = 0.0
 
     dragging = False
-    drag_moved = False
     last_mx, last_my = 0, 0
-    rendered_card_rects = []
 
-    gesture_window = []
-    last_mode_switch_t = 0.0
-    last_hand_move_t = 0.0
-    pinch_hold_frames = 0
-
-    tracker = HandTracker()
-    tracker.start()  # 默认尝试开启摄像头手势追踪
+    def pick_random_showcase():
+        total = len(photo_cards)
+        if total == 0:
+            return []
+        idxs = list(range(total))
+        random.shuffle(idxs)
+        return idxs[:min(total, random.randint(3, 5))]
 
     def project_pt(x, y, z):
         cy, sy = math.cos(rot_y), math.sin(rot_y)
@@ -766,7 +766,7 @@ def main():
         dt = min(0.05, clock.tick(60) / 1000.0)
         t_now += dt
 
-        # ---- 事件处理 ----
+        # ---- 事件处理 (纯全自动演出，保留 Esc 退出 / R 重播 / 鼠标拖拽微调视角) ----
         for ev in pygame.event.get():
             if ev.type == pygame.QUIT:
                 running = False
@@ -776,22 +776,10 @@ def main():
                 bg = make_background(W, H)
             elif ev.type == pygame.KEYDOWN:
                 if ev.key == pygame.K_ESCAPE:
-                    if grabbed_idx != -1:
-                        grabbed_idx = -1
-                    else:
-                        running = False
-                elif ev.key == pygame.K_SPACE:
-                    if phase in ("finale_morph", "sleigh_flyaway", "ended"):
-                        pass
-                    elif not trigger_tree():
-                        phase = "ready"
-                        grow_p = 1.0
-                        mode = "photos" if mode == "tree" else "tree"
-                        if mode == "tree":
-                            grabbed_idx = -1
+                    running = False
                 elif ev.key == pygame.K_r:
-                    phase = "idle_wait"
-                    intro_first_gesture = None
+                    phase = "sleigh_enter"
+                    phase_timer = 0.0
                     mode = "tree"
                     sleigh_enter_p = 0.0
                     sleigh_shatter_p = 0.0
@@ -800,128 +788,25 @@ def main():
                     grow_p = 0.0
                     photo_mix = 0.0
                     grabbed_idx = -1
+                    grab_mix = 0.0
                     fly_trail.clear()
-                    tracker.start()
-                elif ev.key == pygame.K_e:
-                    start_finale_flyaway()
                 elif ev.key == pygame.K_m:
                     toggle_music()
-                elif ev.key == pygame.K_c:
-                    tracker.toggle()
-                elif ev.key == pygame.K_i:
-                    import_photos_dialog()
-                elif ev.key == pygame.K_RIGHT:
-                    if grabbed_idx != -1:
-                        switch_grabbed(1)
-                    else:
-                        swipe_vel += 0.085
-                elif ev.key == pygame.K_LEFT:
-                    if grabbed_idx != -1:
-                        switch_grabbed(-1)
-                    else:
-                        swipe_vel -= 0.085
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
                 dragging = True
-                drag_moved = False
                 last_mx, last_my = ev.pos
             elif ev.type == pygame.MOUSEMOTION and dragging:
                 dx = ev.pos[0] - last_mx
                 dy = ev.pos[1] - last_my
-                if abs(dx) > 3 or abs(dy) > 3:
-                    drag_moved = True
                 last_mx, last_my = ev.pos
-                if grabbed_idx != -1:
-                    grab_offset_x += dx * 0.9
-                else:
-                    target_rot_y += dx * 0.008
-                    target_rot_x = max(-0.28, min(0.62, target_rot_x + dy * 0.005))
-            elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and dragging:
+                target_rot_y += dx * 0.008
+                target_rot_x = max(-0.28, min(0.62, target_rot_x + dy * 0.005))
+            elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1:
                 dragging = False
-                if grabbed_idx != -1 and abs(grab_offset_x) > 120:
-                    switch_grabbed(1 if grab_offset_x > 0 else -1)
-                elif not drag_moved:
-                    if not trigger_tree() and mode == "photos":
-                        if grabbed_idx != -1:
-                            grabbed_idx = -1
-                        else:
-                            mx, my = ev.pos
-                            for idx, rect in reversed(rendered_card_rects):
-                                if rect.collidepoint(mx, my):
-                                    grabbed_idx = idx
-                                    grab_offset_x = 0.0
-                                    break
 
-        # ---- 读取摄像头手势 (5帧滑动多数投票 + 防抖冷却) ----
-        raw_g, vx, cam_surf, cam_status = tracker.read()
-        if raw_g != "none":
-            gesture_window.append(raw_g)
-            if len(gesture_window) > 5:
-                gesture_window.pop(0)
-            g = max(set(gesture_window), key=gesture_window.count)
-            votes = gesture_window.count(g)
-        else:
-            gesture_window.clear()
-            g, votes = "none", 0
-
-        if g != "none" and phase not in ("finale_morph", "sleigh_flyaway", "ended"):
-            if abs(vx) > 0.012:
-                last_hand_move_t = t_now
-            hand_is_steady = (t_now - last_hand_move_t) > 0.48
-
-            # 1) 初始等待：必须先握拳再张开五指，或者先张开五指再握拳，才让雪橇开始飞入
-            if phase == "idle_wait":
-                if votes >= 2 and g in ("fist", "open"):
-                    if intro_first_gesture is None:
-                        intro_first_gesture = g
-                    elif intro_first_gesture != g:
-                        trigger_tree()
-            elif phase == "ready":
-                # 2) 手往哪边挥，照片往哪边移动（晃动期间彻底锁定禁止捏合抓照片）
-                if abs(vx) > 0.015:
-                    pinch_hold_frames = 0
-                    if grabbed_idx != -1:
-                        grab_offset_x += vx * 560.0
-                        if abs(vx) > 0.045 and t_now - last_switch_time > 0.55:
-                            last_switch_time = t_now
-                            switch_grabbed(1 if vx > 0 else -1)
-                    else:
-                        swipe_vel += vx * 1.3
-
-                # 3) 仅在手掌静止且持续捏合 >= 6 帧时才抓取放大照片
-                if raw_g == "pinch" and hand_is_steady and mode == "photos" and grabbed_idx == -1:
-                    pinch_hold_frames += 1
-                    if pinch_hold_frames >= 6:
-                        pinch_hold_frames = 0
-                        grabbed_idx = get_frontmost_photo()
-                        grab_offset_x = 0.0
-                else:
-                    pinch_hold_frames = 0
-
-                # 4) 剪刀手变雪橇飞走 / 张手照片墙 / 握拳圣诞树
-                if votes >= 3:
-                    if g == "victory" and votes >= 4 and hand_is_steady and t_now - last_mode_switch_t > 0.9:
-                        last_mode_switch_t = t_now
-                        start_finale_flyaway()
-                    elif g == "open" and t_now - last_mode_switch_t > 0.45:
-                        if grabbed_idx != -1:
-                            grabbed_idx = -1
-                            last_mode_switch_t = t_now
-                        elif mode != "photos":
-                            mode = "photos"
-                            last_mode_switch_t = t_now
-                    elif g == "fist" and t_now - last_mode_switch_t > 0.45:
-                        if grabbed_idx != -1:
-                            grabbed_idx = -1
-                            last_mode_switch_t = t_now
-                        elif mode != "tree":
-                            mode = "tree"
-                            last_mode_switch_t = t_now
-        else:
-            pinch_hold_frames = 0
-
-        # ---- 状态推进 ----
+        # ---- 全自动电影级时间轴推进 ----
         if phase == "sleigh_enter":
-            sleigh_enter_p += dt * 0.20
+            sleigh_enter_p += dt * 0.22
             if sleigh_enter_p >= 1.0:
                 sleigh_enter_p = 1.0
                 phase = "sleigh_shatter"
@@ -933,12 +818,54 @@ def main():
                 sleigh_shatter_p = 1.0
                 phase = "growing"
         elif phase == "growing":
-            grow_p += dt * 0.45
+            grow_p += dt * 0.46
             if grow_p >= 1.0:
                 grow_p = 1.0
-                phase = "ready"
+                phase = "tree_show"
+                phase_timer = 0.0
+        elif phase == "tree_show":
+            phase_timer += dt
+            if phase_timer >= 3.8:
+                mode = "photos"
+                phase = "photos_expand"
+                phase_timer = 0.0
+        elif phase == "photos_expand":
+            phase_timer += dt
+            if phase_timer >= 2.6:
+                showcase_queue = pick_random_showcase()
+                showcase_step = 0
+                showcase_sub = "zoom"
+                showcase_timer = 0.0
+                grabbed_idx = showcase_queue[0] if showcase_queue else -1
+                phase = "photos_showcase"
+        elif phase == "photos_showcase":
+            showcase_timer += dt
+            if showcase_sub == "zoom":
+                if showcase_timer >= 2.6:
+                    grabbed_idx = -1
+                    showcase_sub = "pause"
+                    showcase_timer = 0.0
+            else:
+                if showcase_timer >= 1.1:
+                    showcase_step += 1
+                    if showcase_step < len(showcase_queue):
+                        grabbed_idx = showcase_queue[showcase_step]
+                        showcase_sub = "zoom"
+                        showcase_timer = 0.0
+                    else:
+                        grabbed_idx = -1
+                        phase = "photos_wait"
+                        phase_timer = 0.0
+        elif phase == "photos_wait":
+            phase_timer += dt
+            if phase_timer >= 5.0:
+                mode = "tree"
+                grabbed_idx = -1
+                phase = "finale_morph"
+                finale_morph_p = 0.0
+                fly_away_p = 0.0
         elif phase == "finale_morph":
-            finale_morph_p += dt * 0.52
+            finale_morph_p += dt * 0.50
             grow_p = max(0.0, 1.0 - finale_morph_p * 1.15)
             if finale_morph_p >= 1.0:
                 finale_morph_p = 1.0
@@ -946,26 +873,22 @@ def main():
                 phase = "sleigh_flyaway"
                 fly_away_p = 0.0
         elif phase == "sleigh_flyaway":
-            fly_away_p += dt * 0.34
+            fly_away_p += dt * 0.32
             if fly_away_p >= 1.0:
                 fly_away_p = 1.0
                 phase = "ended"
-                tracker.stop()  # 谢幕结束，停止手势识别并关闭摄像头
 
         target_mix = 1.0 if mode == "photos" else 0.0
-        photo_mix += (target_mix - photo_mix) * min(1.0, dt * 4.5)
+        photo_mix += (target_mix - photo_mix) * min(1.0, dt * 4.0)
         pm_ease = 1.0 - (1.0 - photo_mix) ** 3
 
         target_grab = 1.0 if grabbed_idx != -1 else 0.0
-        grab_mix += (target_grab - grab_mix) * min(1.0, dt * 6.5)
-        if not dragging:
-            grab_offset_x *= 0.08 ** dt
+        grab_mix += (target_grab - grab_mix) * min(1.0, dt * 5.2)
 
-        if not dragging and grabbed_idx == -1:
-            target_rot_y += 0.0038 + swipe_vel
-        swipe_vel *= 0.06 ** dt
-        rot_y += (target_rot_y - rot_y) * min(1.0, dt * 7.0)
-        rot_x += (target_rot_x - rot_x) * min(1.0, dt * 7.0)
+        if not dragging:
+            target_rot_y += 0.0042
+        rot_y += (target_rot_y - rot_y) * min(1.0, dt * 6.0)
+        rot_x += (target_rot_x - rot_x) * min(1.0, dt * 6.0)
 
         # ---- 1. 背景、星空、飘落发光雪花、流星与外围 3D 流光粒子 ----
         screen.blit(bg, (0, 0))
@@ -1217,8 +1140,8 @@ def main():
                 zw = zh * (240 / 300)
                 cw = int(bw + (zw - bw) * ge)
                 ch = int(bh + (zh - bh) * ge)
-                cx = int(pr[0] + (W * 0.5 + grab_offset_x - pr[0]) * ge)
-                cy = int(pr[1] + (H * 0.45 - pr[1]) * ge)
+                cx = int(pr[0] + (W * 0.5 - pr[0]) * ge)
+                cy = int(pr[1] + (H * 0.46 - pr[1]) * ge)
                 pad = max(6, cw // 20)
                 frame_rect = pygame.Rect(cx - cw // 2 - pad, cy - ch // 2 - pad, cw + pad * 2, ch + int(pad * 2.4))
                 pygame.draw.rect(screen, (140, 205, 255), frame_rect.inflate(8, 8), 3, border_radius=8)
@@ -1238,7 +1161,6 @@ def main():
 
         pygame.display.flip()
 
-    tracker.stop()
     pygame.quit()
 
 
