@@ -110,43 +110,39 @@ class HandTracker:
 
         tips = (8, 12, 16, 20)
         pips = (6, 10, 14, 18)
-        mcps = (5, 9, 13, 17)
         ext = [False, False, False, False]
         four_extended = 0
-        for idx_f, (tip_i, pip_i, mcp_i) in enumerate(zip(tips, pips, mcps)):
+        tip_ratio_sum = 0.0
+        for idx_f, (tip_i, pip_i) in enumerate(zip(tips, pips)):
             d_tip = math.hypot(lm[tip_i].x - wrist.x, lm[tip_i].y - wrist.y)
             d_pip = math.hypot(lm[pip_i].x - wrist.x, lm[pip_i].y - wrist.y)
-            d_mcp = math.hypot(lm[mcp_i].x - wrist.x, lm[mcp_i].y - wrist.y)
-            if d_tip > d_pip * 1.07 and d_tip > d_mcp * 1.25:
+            tip_ratio_sum += d_tip / hand_scale
+            if d_tip > d_pip * 1.06:
                 ext[idx_f] = True
                 four_extended += 1
 
+        avg_open_ratio = tip_ratio_sum / 4.0
         other_three = int(ext[1]) + int(ext[2]) + int(ext[3])
 
-        # 1) 握拳优先判定，避免握拳时大拇指贴着食指被误判成捏合(pinch)
-        if four_extended == 0:
+        # 1) 握拳(✊)：平均伸展比例小，极稳抗倾斜
+        if avg_open_ratio < 1.32 or four_extended == 0:
             return "fist"
 
-        # 2) 捏合(🤏 / OK手势)：拇指尖(4)靠近食指尖(8)，且中指/无名指/小指至少伸出2根
-        pinch_dist = math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y)
-        if pinch_dist < hand_scale * 0.44 and other_three >= 2:
-            return "pinch"
-
-        # 3) 剪刀手(✌️)：食指+中指伸出且分开，无名指+小指弯曲
+        # 2) 剪刀手(✌️)
         if ext[0] and ext[1] and not ext[2] and not ext[3]:
             v_gap = math.hypot(lm[8].x - lm[12].x, lm[8].y - lm[12].y)
-            if v_gap > hand_scale * 0.22:
+            if v_gap > hand_scale * 0.24:
                 return "victory"
 
-        # 4) 五指张开(🖐️)
-        d_thumb_tip = math.hypot(lm[4].x - lm[17].x, lm[4].y - lm[17].y)
-        d_thumb_base = math.hypot(lm[2].x - lm[17].x, lm[2].y - lm[17].y)
-        thumb_open = d_thumb_tip > d_thumb_base * 1.12
-        if four_extended == 4 or (four_extended >= 3 and thumb_open):
-            return "open"
+        # 3) 严格 3D 捏合(🤏)：防止左右晃手时侧视透视误触
+        dz = getattr(lm[4], "z", 0.0) - getattr(lm[8], "z", 0.0)
+        pinch_dist_3d = math.sqrt((lm[4].x - lm[8].x) ** 2 + (lm[4].y - lm[8].y) ** 2 + (dz * 0.8) ** 2)
+        if pinch_dist_3d < hand_scale * 0.30 and other_three >= 2:
+            return "pinch"
 
-        if four_extended == 1 and not ext[0] and not ext[1]:
-            return "fist"
+        # 4) 五指张开(🖐️)
+        if avg_open_ratio > 1.56 or four_extended >= 4:
+            return "open"
 
         return "neutral"
 
@@ -662,6 +658,8 @@ def main():
 
     gesture_window = []
     last_mode_switch_t = 0.0
+    last_hand_move_t = 0.0
+    pinch_hold_frames = 0
 
     tracker = HandTracker()
     tracker.start()  # 默认尝试开启摄像头手势追踪
@@ -866,32 +864,44 @@ def main():
             g, votes = "none", 0
 
         if g != "none" and phase not in ("finale_morph", "sleigh_flyaway", "ended"):
+            if abs(vx) > 0.012:
+                last_hand_move_t = t_now
+            hand_is_steady = (t_now - last_hand_move_t) > 0.48
+
             # 1) 初始等待：必须先握拳再张开五指，或者先张开五指再握拳，才让雪橇开始飞入
             if phase == "idle_wait":
-                if votes >= 3 and g in ("fist", "open"):
+                if votes >= 2 and g in ("fist", "open"):
                     if intro_first_gesture is None:
                         intro_first_gesture = g
                     elif intro_first_gesture != g:
                         trigger_tree()
             elif phase == "ready":
-                # 2) 手往哪边挥，照片往哪边移动
-                if abs(vx) > 0.016:
+                # 2) 手往哪边挥，照片往哪边移动（晃动期间彻底锁定禁止捏合抓照片）
+                if abs(vx) > 0.015:
+                    pinch_hold_frames = 0
                     if grabbed_idx != -1:
                         grab_offset_x += vx * 560.0
                         if abs(vx) > 0.045 and t_now - last_switch_time > 0.55:
                             last_switch_time = t_now
                             switch_grabbed(1 if vx > 0 else -1)
                     else:
-                        swipe_vel += vx * 1.25
+                        swipe_vel += vx * 1.3
 
-                # 3) 剪刀手变雪橇飞走 / 捏合抓取放大 / 张手照片墙 / 握拳圣诞树
-                if votes >= 3:
-                    if g == "victory" and votes >= 4 and t_now - last_mode_switch_t > 0.9:
-                        last_mode_switch_t = t_now
-                        start_finale_flyaway()
-                    elif g == "pinch" and mode == "photos" and grabbed_idx == -1:
+                # 3) 仅在手掌静止且持续捏合 >= 6 帧时才抓取放大照片
+                if raw_g == "pinch" and hand_is_steady and mode == "photos" and grabbed_idx == -1:
+                    pinch_hold_frames += 1
+                    if pinch_hold_frames >= 6:
+                        pinch_hold_frames = 0
                         grabbed_idx = get_frontmost_photo()
                         grab_offset_x = 0.0
+                else:
+                    pinch_hold_frames = 0
+
+                # 4) 剪刀手变雪橇飞走 / 张手照片墙 / 握拳圣诞树
+                if votes >= 3:
+                    if g == "victory" and votes >= 4 and hand_is_steady and t_now - last_mode_switch_t > 0.9:
+                        last_mode_switch_t = t_now
+                        start_finale_flyaway()
                     elif g == "open" and t_now - last_mode_switch_t > 0.45:
                         if grabbed_idx != -1:
                             grabbed_idx = -1
@@ -906,6 +916,8 @@ def main():
                         elif mode != "tree":
                             mode = "tree"
                             last_mode_switch_t = t_now
+        else:
+            pinch_hold_frames = 0
 
         # ---- 状态推进 ----
         if phase == "sleigh_enter":
